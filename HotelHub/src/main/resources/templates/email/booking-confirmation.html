@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Xác nhận đặt phòng thành công - HotelHub</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #333; line-height: 1.6; }
+        .container { max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; }
+        .header { background: #1e3a8a; color: #fff; padding: 15px; text-align: center; border-radius: 6px 6px 0 0; }
+        .content { padding: 20px; }
+        .highlight { color: #1e3a8a; font-weight: bold; }
+        .info-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .info-table td { padding: 8px; border-bottom: 1px solid #f1f5f9; }
+        .footer { font-size: 12px; color: #64748b; text-align: center; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>HOTELHUB PROPERTY MANAGEMENT</h2>
+        </div>
+        <div class="content">
+            <p>Kính chào Quý khách <span class="highlight" th:text="${guestName}">Nguyễn Văn A</span>,</p>
+            <p>Cảm ơn Quý khách đã tin tưởng và đặt phòng tại hệ thống của chúng tôi. Yêu cầu đặt phòng của Quý khách đã được xác nhận thành công!</p>
+            
+            <table class="info-table">
+                <tr><td><b>Mã đặt phòng:</b></td><td><span class="highlight" th:text="${bookingCode}">BK-2026-001</span></td></tr>
+                <tr><td><b>Loại phòng:</b></td><td th:text="${roomTypeName}">Phòng Deluxe Hướng Biển</td></tr>
+                <tr><td><b>Ngày nhận phòng (Check-in):</b></td><td th:text="${checkInDate}">2026-09-01 (Từ 14:00)</td></tr>
+                <tr><td><b>Ngày trả phòng (Check-out):</b></td><td th:text="${checkOutDate}">2026-09-03 (Trước 12:00)</td></tr>
+                <tr><td><b>Số lượng khách:</b></td><td th:text="${guestsCount}">2 Người lớn</td></tr>
+                <tr><td><b>Tổng tiền:</b></td><td><b style="color: #b91c1c;" th:text="${totalAmount}">3.500.000 VNĐ</b></td></tr>
+            </table>
+
+            <p style="margin-top: 20px;">Quý khách vui lòng xuất trình email này hoặc mã đặt phòng tại quầy Lễ tân khi làm thủ tục nhận phòng.</p>
+        </div>
+        <div class="footer">
+            <p>HotelHub PMS — Giải pháp Quản lý Khách sạn Toàn diện</p>
+        </div>
+    </div>
+</body>
+</html>

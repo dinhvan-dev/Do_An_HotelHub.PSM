@@ -1,0 +1,37 @@
+# ==============================================================================
+# CẤU HÌNH MÔI TRƯỜNG PRODUCTION
+# Các thông số nhạy cảm được nạp từ biến môi trường hệ thống (Environment Variables)
+# ==============================================================================
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://postgres-prod:5432/hotelhub}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:secret_prod_password}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+  data:
+    redis:
+      host: ${REDIS_HOST:redis-prod}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:secret_redis_password}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-prod:9092}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus

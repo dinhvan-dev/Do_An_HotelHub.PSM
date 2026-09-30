@@ -1,0 +1,119 @@
+version: '3.8'
+
+# ==============================================================================
+# HẠ TẦNG HỖ TRỢ DỰ ÁN PMS (HOTELHUB)
+# Chạy toàn bộ hạ tầng bằng lệnh: docker compose up -d
+# Dừng hạ tầng: docker compose down
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. Cơ sở dữ liệu chính: PostgreSQL 16
+  # Lưu trữ dữ liệu nghiệp vụ: Hotel, Inventory, Booking, Billing, Guest, RBAC
+  # ----------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: hotelhub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hotelhub
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hotelhub"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 2. In-Memory Cache & Distributed Lock: Redis 7
+  # - Redisson Distributed Lock: Chống đặt trùng phòng cuối (concurrency control)
+  # - Cache truy vấn phòng trống & RatePlan
+  # ----------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: hotelhub-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass redis123
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis123", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # 3. Message Broker: Apache Kafka + Zookeeper
+  # Xử lý các tác vụ bất đồng bộ ra ngoài tiến trình:
+  # - Gửi email xác nhận đặt phòng / Hóa đơn
+  # - Đồng bộ tồn kho lên kênh OTA (Booking.com / Agoda)
+  # - Sinh báo cáo doanh thu & công suất nặng
+  # ----------------------------------------------------------------------------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: hotelhub-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: hotelhub-kafka
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+
+  # ----------------------------------------------------------------------------
+  # 4. Giám sát & Metrics: Prometheus
+  # Thu thập chỉ số hiệu năng (CPU, Memory, Request latency, Booking throughput)
+  # ----------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    container_name: hotelhub-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+
+  # ----------------------------------------------------------------------------
+  # 5. Dashboard trực quan hóa: Grafana
+  # Hiển thị biểu đồ vận hành thời gian thực cho hệ thống PMS
+  # ----------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: hotelhub-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+
+volumes:
+  postgres_data:
+  redis_data:
+  grafana_data:

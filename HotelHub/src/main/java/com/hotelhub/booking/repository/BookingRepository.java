@@ -1,0 +1,74 @@
+package com.hotelhub.booking.repository;
+
+import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.domain.BookingStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface BookingRepository extends JpaRepository<Booking, UUID> {
+
+    /**
+     * Tìm đơn đặt phòng theo ID (không tải kèm danh sách phòng con)
+     */
+    Optional<Booking> findByIdAndDeletedFalse(UUID id);
+
+    /**
+     * Tải trọn vẹn đơn đặt phòng cùng danh sách items bằng EntityGraph đã khai báo ở Booking.java
+     * Triệt tiêu N+1 Query khi xem chi tiết hoặc in hóa đơn
+     */
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    @Query("SELECT b FROM Booking b WHERE b.id = :id AND b.deleted = false")
+    Optional<Booking> findByIdWithItems(@Param("id") UUID id);
+
+    /**
+     * Tra cứu theo mã đặt phòng hiển thị (VD: BK-20261010-8921) kèm danh sách items
+     */
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    Optional<Booking> findByBookingCodeAndDeletedFalse(String bookingCode);
+
+    /**
+     * Kiểm tra sự tồn tại của mã đặt phòng (dùng khi sinh mã ngẫu nhiên)
+     */
+    boolean existsByBookingCodeAndDeletedFalse(String bookingCode);
+
+    /**
+     * Tìm kiếm và phân trang đơn đặt phòng cho Lễ tân
+     */
+    @Query(
+            value = """
+            SELECT b FROM Booking b
+            WHERE b.deleted = false
+              AND (:keyword IS NULL OR :keyword = '' 
+                   OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
+              AND (:status IS NULL OR b.status = :status)
+              AND (:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
+              AND (:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
+        """,
+            countQuery = """
+            SELECT COUNT(b) FROM Booking b
+            WHERE b.deleted = false
+              AND (:keyword IS NULL OR :keyword = '' 
+                   OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
+              AND (:status IS NULL OR b.status = :status)
+              AND (:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
+              AND (:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
+        """
+    )
+    Page<Booking> searchBookings(
+            @Param("keyword") String keyword,
+            @Param("status") BookingStatus status,
+            @Param("checkInFrom") LocalDate checkInFrom,
+            @Param("checkInTo") LocalDate checkInTo,
+            Pageable pageable
+    );
+}

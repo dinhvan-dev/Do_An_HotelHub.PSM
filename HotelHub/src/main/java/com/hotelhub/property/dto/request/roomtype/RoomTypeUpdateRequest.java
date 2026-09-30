@@ -1,0 +1,70 @@
+package com.hotelhub.property.dto.request.roomtype;
+
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+public record RoomTypeUpdateRequest(
+
+        @NotBlank(message = "Tên loại phòng không được để trống")
+        @Size(max = 100, message = "Tên loại phòng không vượt quá 100 ký tự")
+        String name,
+
+        String description,
+
+        @Size(max = 50, message = "Thông tin cấu hình giường không vượt quá 50 ký tự")
+        String bedConfiguration,
+
+        @NotNull(message = "Giá cơ bản không được để trống")
+        @DecimalMin(value = "0.0", inclusive = false, message = "Giá cơ bản phải lớn hơn 0")
+        @Digits(integer = 12, fraction = 2, message = "Giá cơ bản tối đa 12 số nguyên và 2 số thập phân")
+        BigDecimal basePrice,
+
+        @NotNull(message = "Sức chứa tiêu chuẩn không được để trống")
+        @Min(value = 1, message = "Sức chứa tiêu chuẩn tối thiểu là 1")
+        @Max(value = 20, message = "Sức chứa tiêu chuẩn tối đa là 20")
+        Integer maxOccupancy,
+
+        @Min(value = 0, message = "Số người lớn ở thêm không được âm")
+        @Max(value = 5, message = "Số người lớn ở thêm tối đa là 5")
+        Integer extraAdultsAllowed,
+
+        @Min(value = 0, message = "Số trẻ em ở thêm không được âm")
+        @Max(value = 5, message = "Số trẻ em ở thêm tối đa là 5")
+        Integer extraChildrenAllowed,
+
+        @Positive(message = "Diện tích phòng phải lớn hơn 0")
+        @Max(value = 1000, message = "Diện tích phòng không vượt quá 1000 m2")
+        Double sizeM2,
+
+        @Size(max = 500, message = "Đường dẫn ảnh đại diện không vượt quá 500 ký tự")
+        String coverImageUrl,
+
+        Boolean active,
+
+        Set<@NotBlank(message = "Tiện ích không được để trống") @Size(max = 100) String> amenities,
+
+        List<@NotBlank(message = "Đường dẫn ảnh không được để trống") @Size(max = 500) String> galleryImages
+) {
+    public RoomTypeUpdateRequest {
+        name = (name != null) ? name.trim() : null;
+        bedConfiguration = (bedConfiguration != null) ? bedConfiguration.trim() : null;
+        if (extraAdultsAllowed == null) extraAdultsAllowed = 0;
+        if (extraChildrenAllowed == null) extraChildrenAllowed = 0;
+        if (active == null) active = true;
+
+        amenities = (amenities == null) ? new HashSet<>() : new HashSet<>(amenities);
+        galleryImages = (galleryImages == null) ? new ArrayList<>() : new ArrayList<>(galleryImages);
+    }
+}

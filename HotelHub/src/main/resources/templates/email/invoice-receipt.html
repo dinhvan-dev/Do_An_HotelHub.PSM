@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Hóa đơn thanh toán - HotelHub</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #333; line-height: 1.6; }
+        .container { max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; }
+        .header { background: #0f766e; color: #fff; padding: 15px; text-align: center; border-radius: 6px 6px 0 0; }
+        .content { padding: 20px; }
+        .info-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .info-table th { background: #f8fafc; text-align: left; padding: 8px; border-bottom: 2px solid #cbd5e1; }
+        .info-table td { padding: 8px; border-bottom: 1px solid #f1f5f9; }
+        .total-row { font-weight: bold; background: #f8fafc; }
+        .footer { font-size: 12px; color: #64748b; text-align: center; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>HÓA ĐƠN THANH TOÁN / INVOICE</h2>
+        </div>
+        <div class="content">
+            <p>Khách hàng: <b th:text="${customerName}">Nguyễn Văn A</b></p>
+            <p>Số hóa đơn: <b th:text="${invoiceNumber}">INV-20260903-008</b> | Mã đặt phòng: <span th:text="${bookingCode}">BK-2026-001</span></p>
+            
+            <table class="info-table">
+                <thead>
+                    <tr>
+                        <th>Diễn giải dịch vụ</th>
+                        <th>SL</th>
+                        <th>Thành tiền (VNĐ)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Tiền phòng Deluxe Hướng Biển (2 đêm)</td>
+                        <td>1</td>
+                        <td>3.000.000</td>
+                    </tr>
+                    <tr>
+                        <td>Dịch vụ Minibar & Nước ngọt</td>
+                        <td>2</td>
+                        <td>150.000</td>
+                    </tr>
+                    <tr>
+                        <td>Dịch vụ Giặt là nhanh</td>
+                        <td>1</td>
+                        <td>100.000</td>
+                    </tr>
+                    <tr class="total-row">
+                        <td colspan="2">TỔNG CỘNG THANH TOÁN</td>
+                        <td style="color: #0f766e;" th:text="${totalAmount}">3.250.000 VNĐ</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <p style="margin-top: 20px;">Trạng thái: <b>ĐÃ THANH TOÁN HOÀN TẤT</b> (Phương thức: <span th:text="${paymentMethod}">Thẻ tín dụng / Chuyển khoản</span>)</p>
+            <p>Trân trọng cảm ơn Quý khách và hẹn gặp lại!</p>
+        </div>
+        <div class="footer">
+            <p>HotelHub PMS — Lưu vết điện tử tự động</p>
+        </div>
+    </div>
+</body>
+</html>

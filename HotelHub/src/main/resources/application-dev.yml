@@ -1,0 +1,55 @@
+# ==============================================================================
+# CẤU HÌNH MÔI TRƯỜNG DEVELOPMENT (LOCAL DOCKER)
+# ==============================================================================
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+  # 1. Kết nối PostgreSQL Local
+  datasource:
+    url: jdbc:postgresql://localhost:5432/hotelhub
+    username: postgres
+    password: 123456
+    driver-class-name: org.postgresql.Driver
+
+  # 2. Cấu hình JPA & Hibernate
+  jpa:
+    hibernate:
+      ddl-auto: update # Chỉ nên dùng trong môi trường dev, không dùng trong prod
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  # 3. Kết nối Redis (Dùng cho Cache và Redisson Lock)
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: redis123
+      timeout: 3000ms
+
+  # 4. Kết nối Apache Kafka
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: hotelhub-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+# 5. Cấu hình giám sát Actuator cho Prometheus
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always

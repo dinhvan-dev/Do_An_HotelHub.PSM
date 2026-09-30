@@ -1,0 +1,94 @@
+package com.hotelhub.property.domain;
+
+import com.hotelhub.common.domain.BaseEntity;
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+@Entity
+@Table(name = "room_types", indexes = {
+                @Index(name = "idx_room_types_code", columnList = "code", unique = true),
+                @Index(name = "idx_room_types_active", columnList = "is_active")
+})
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@ToString(onlyExplicitlyIncluded = true)
+public class RoomType extends BaseEntity {
+
+        @Id
+        @GeneratedValue(strategy = GenerationType.UUID)
+        @Column(name = "id", updatable = false, nullable = false)
+        @Setter(AccessLevel.NONE)
+        @ToString.Include
+        private UUID id; // id của loại phòng
+
+        @ToString.Include
+        @Column(name = "name", nullable = false, length = 100)
+        private String name; // tên loại phòng
+
+        @ToString.Include
+        @Column(name = "code", nullable = false, unique = true, length = 50)
+        private String code; // mã loại phòng VD: RT_STD, RT_DLX
+
+        @Column(name = "description", columnDefinition = "TEXT")
+        private String description; // mô tả loại phòng
+
+        @ToString.Include
+        @Column(name = "base_price", nullable = false, precision = 12, scale = 2)
+        private BigDecimal basePrice; // giá cơ bản loại phòng
+
+        @ToString.Include
+        @Column(name = "max_occupancy", nullable = false)
+        private Integer maxOccupancy; // số người tối đa loại phòng
+
+        @Builder.Default
+        @Column(name = "extra_adults_allowed", nullable = false)
+        private Integer extraAdultsAllowed = 0; // số người lớn thêm vào loại phòng
+
+        @Builder.Default
+        @Column(name = "extra_children_allowed", nullable = false)
+        private Integer extraChildrenAllowed = 0; // số trẻ em thêm vào loại phòng
+
+        @Column(name = "size_m2")
+        private Double sizeM2; // diện tích loại phòng
+
+        @Column(name = "cover_image_url")
+        private String coverImageUrl; // ảnh đại diện loại phòng
+
+        @ToString.Include
+        @Builder.Default
+        @Column(name = "is_active", nullable = false)
+        private boolean active = true; // trạng thái hoạt động
+
+        @Builder.Default
+        @ElementCollection(fetch = FetchType.LAZY)
+        @CollectionTable(name = "room_type_amenities", joinColumns = @JoinColumn(name = "room_type_id"))
+        @Column(name = "amenity", nullable = false, length = 100)
+        private Set<String> amenities = new HashSet<>(); // tiện ích loại phòng
+
+        @Builder.Default
+        @ElementCollection(fetch = FetchType.LAZY)
+        @CollectionTable(name = "room_type_images", joinColumns = @JoinColumn(name = "room_type_id"))
+        @OrderColumn(name = "display_order")
+        @Column(name = "image_url", nullable = false)
+        private List<String> galleryImages = new ArrayList<>(); // ảnh loại phòng
+
+        // Phí nhận phòng sớm theo mỗi giờ (VD: 50.000 VNĐ / giờ)
+        @Builder.Default
+        @Column(name = "early_checkin_hourly_fee", precision = 12, scale = 2)
+        private BigDecimal earlyCheckinHourlyFee = BigDecimal.ZERO;
+
+        // Phí trả phòng trễ theo mỗi giờ (VD: 80.000 VNĐ / giờ)
+        @Builder.Default
+        @Column(name = "late_checkout_hourly_fee", precision = 12, scale = 2)
+        private BigDecimal lateCheckoutHourlyFee = BigDecimal.ZERO;
+}
