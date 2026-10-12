@@ -7,7 +7,6 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -16,9 +15,10 @@ import java.util.UUID;
 @AllArgsConstructor
 public class BookingResponse {
 
-    private UUID id;
+    private String bookingId;
+    private String id;
     private String bookingCode;
-    private UUID guestId;
+    private String guestId;
     private String guestName;
     private String guestPhone;
     private LocalDate checkInDate;

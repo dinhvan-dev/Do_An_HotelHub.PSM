@@ -8,7 +8,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -17,9 +16,10 @@ import java.util.UUID;
 @AllArgsConstructor
 public class BookingDetailResponse {
 
-    private UUID id;
+    private String bookingId;
+    private String id;
     private String bookingCode;
-    private UUID guestId;
+    private String guestId;
     private String guestName;
     private String guestPhone;
     private String guestEmail;

@@ -10,13 +10,12 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Repository thao tác với bảng users trong cơ sở dữ liệu.
  */
 @Repository
-public interface UserRepository extends JpaRepository<User, UUID> {
+public interface UserRepository extends JpaRepository<User, String> {
 
     /**
      * Tìm người dùng theo username chính xác
@@ -37,7 +36,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     /**
      * Tìm người dùng theo ID và đảm bảo chưa bị xóa mềm (Soft Delete)
      */
-    Optional<User> findByIdAndDeletedFalse(UUID id);
+    Optional<User> findByIdAndDeletedFalse(String id);
 
     /**
      * Kiểm tra username đã tồn tại chưa

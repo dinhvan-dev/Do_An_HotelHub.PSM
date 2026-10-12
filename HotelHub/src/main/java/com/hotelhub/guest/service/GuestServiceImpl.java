@@ -22,8 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.util.UUID;
-
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -73,7 +71,7 @@ public class GuestServiceImpl implements GuestService {
 
     @Override
     @Transactional
-    public GuestResponse updateGuest(UUID id, GuestUpdateRequest request) {
+    public GuestResponse updateGuest(String id, GuestUpdateRequest request) {
         log.info("[GuestService] Cập nhật hồ sơ khách hàng ID: {}", id);
 
         Guest guest = findEntityById(id);
@@ -107,7 +105,7 @@ public class GuestServiceImpl implements GuestService {
     // =========================================================================
 
     @Override
-    public GuestResponse getGuestById(UUID id) {
+    public GuestResponse getGuestById(String id) {
         return guestMapper.toResponse(findEntityById(id));
     }
 
@@ -142,7 +140,7 @@ public class GuestServiceImpl implements GuestService {
 
     @Override
     @Transactional
-    public GuestResponse blacklistGuest(UUID id, GuestBlacklistRequest request) {
+    public GuestResponse blacklistGuest(String id, GuestBlacklistRequest request) {
         log.warn("[GuestService] Đưa khách hàng ID: {} vào Blacklist", id);
 
         Guest guest = findEntityById(id);
@@ -155,7 +153,7 @@ public class GuestServiceImpl implements GuestService {
 
     @Override
     @Transactional
-    public GuestResponse unblacklistGuest(UUID id) {
+    public GuestResponse unblacklistGuest(String id) {
         log.info("[GuestService] Gỡ khách hàng ID: {} khỏi Blacklist", id);
 
         Guest guest = findEntityById(id);
@@ -175,9 +173,9 @@ public class GuestServiceImpl implements GuestService {
     // 5. TÍCH LŨY LƯU TRÚ & NÂNG HẠNG VIP (DÙNG CHO MODULE BOOKING SAU NÀY)
     // =========================================================================
 
-//    @Override
+    @Override
     @Transactional
-    public void incrementTotalStays(UUID id) {
+    public void incrementTotalStays(String id) {
         Guest guest = findEntityById(id);
         int newTotal = (guest.getTotalStays() == null ? 0 : guest.getTotalStays()) + 1;
         guest.setTotalStays(newTotal);
@@ -197,7 +195,7 @@ public class GuestServiceImpl implements GuestService {
 
     @Override
     @Transactional
-    public void deleteGuest(UUID id) {
+    public void deleteGuest(String id) {
         log.info("[GuestService] Yêu cầu xóa hồ sơ khách hàng ID: {}", id);
 
         Guest guest = findEntityById(id);
@@ -211,7 +209,7 @@ public class GuestServiceImpl implements GuestService {
     // HELPER METHODS
     // =========================================================================
 
-    private Guest findEntityById(UUID id) {
+    private Guest findEntityById(String id) {
         return guestRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(GuestErrorCode.GUEST_NOT_FOUND));
     }

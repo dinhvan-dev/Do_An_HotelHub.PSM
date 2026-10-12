@@ -24,6 +24,8 @@ public interface BookingMapper {
     // 1. ÁNH XẠ DANH SÁCH BẢNG (BOOKING RESPONSE)
     // =========================================================================
 
+    @Mapping(source = "bookingId", target = "bookingId")
+    @Mapping(source = "bookingId", target = "id")
     @Mapping(target = "totalNights", expression = "java(calculateNights(booking.getCheckInDate(), booking.getCheckOutDate()))")
     @Mapping(target = "totalRooms", expression = "java(calculateTotalRooms(booking))")
     @Mapping(target = "guestName", ignore = true)
@@ -36,6 +38,8 @@ public interface BookingMapper {
     // 2. ÁNH XẠ CHI TIẾT ĐƠN ĐẶT PHÒNG (BOOKING DETAIL RESPONSE)
     // =========================================================================
 
+    @Mapping(source = "bookingId", target = "bookingId")
+    @Mapping(source = "bookingId", target = "id")
     @Mapping(target = "totalNights", expression = "java(calculateNights(booking.getCheckInDate(), booking.getCheckOutDate()))")
     @Mapping(target = "guestName", ignore = true)
     @Mapping(target = "guestPhone", ignore = true)
@@ -46,6 +50,8 @@ public interface BookingMapper {
     // 3. ÁNH XẠ TỪNG PHÒNG TRONG ĐƠN (BOOKING ITEM RESPONSE)
     // =========================================================================
 
+    @Mapping(source = "bookingItemId", target = "bookingItemId")
+    @Mapping(source = "bookingItemId", target = "id")
     @Mapping(target = "roomTypeName", ignore = true)
     @Mapping(target = "roomNumber", ignore = true)
     BookingItemResponse toItemResponse(BookingItem item);

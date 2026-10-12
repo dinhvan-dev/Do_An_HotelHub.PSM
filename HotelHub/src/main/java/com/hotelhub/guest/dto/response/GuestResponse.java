@@ -7,7 +7,6 @@ import lombok.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -16,7 +15,8 @@ import java.util.UUID;
 @AllArgsConstructor
 public class GuestResponse {
 
-    private UUID id;
+    private String guestId;
+    private String id;
     private String fullName;
     private String phoneNumber;
     private String email;

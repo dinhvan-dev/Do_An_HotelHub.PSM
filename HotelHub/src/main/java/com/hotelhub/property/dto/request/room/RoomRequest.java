@@ -7,8 +7,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-import java.util.UUID;
-
 public record RoomRequest(
 
         @NotBlank(message = "Số phòng không được để trống")
@@ -21,8 +19,8 @@ public record RoomRequest(
         @Max(value = 150, message = "Tầng cao nhất là 150")
         Integer floor,
 
-        @NotNull(message = "Loại phòng không được để trống")
-        UUID roomTypeId,
+        @NotBlank(message = "Loại phòng không được để trống")
+        String roomTypeId,
 
         @Size(max = 500, message = "Ghi chú không dài quá 500 ký tự")
         String note,

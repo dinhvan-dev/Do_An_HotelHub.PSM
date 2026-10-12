@@ -9,7 +9,6 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -18,8 +17,8 @@ import java.util.UUID;
 @AllArgsConstructor
 public class BookingCreateRequest {
 
-    @NotNull(message = "ID khách hàng không được để trống")
-    private UUID guestId;
+    @NotBlank(message = "ID khách hàng không được để trống")
+    private String guestId;
 
     @NotNull(message = "Ngày nhận phòng không được để trống")
     @FutureOrPresent(message = "Ngày nhận phòng phải từ ngày hiện tại trở đi")

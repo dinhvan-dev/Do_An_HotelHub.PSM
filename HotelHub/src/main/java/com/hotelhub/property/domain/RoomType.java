@@ -9,44 +9,46 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 @Entity
-@Table(name = "room_types", indexes = {
-                @Index(name = "idx_room_types_code", columnList = "code", unique = true),
+@Table(
+        name = "room_types",
+        indexes = {
                 @Index(name = "idx_room_types_active", columnList = "is_active")
-})
+        }
+)
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@ToString(onlyExplicitlyIncluded = true)
 public class RoomType extends BaseEntity {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
-        @Column(name = "id", updatable = false, nullable = false)
-        @Setter(AccessLevel.NONE)
-        @ToString.Include
-        private UUID id; // id của loại phòng
+        @Column(name = "id")
+        private String roomTypeId; // id của loại phòng
 
-        @ToString.Include
+        public String getId() {
+            return this.roomTypeId;
+        }
+
+        public void setId(String id) {
+            this.roomTypeId = id;
+        }
+
         @Column(name = "name", nullable = false, length = 100)
         private String name; // tên loại phòng
 
-        @ToString.Include
         @Column(name = "code", nullable = false, unique = true, length = 50)
         private String code; // mã loại phòng VD: RT_STD, RT_DLX
 
         @Column(name = "description", columnDefinition = "TEXT")
         private String description; // mô tả loại phòng
 
-        @ToString.Include
         @Column(name = "base_price", nullable = false, precision = 12, scale = 2)
         private BigDecimal basePrice; // giá cơ bản loại phòng
 
-        @ToString.Include
         @Column(name = "max_occupancy", nullable = false)
         private Integer maxOccupancy; // số người tối đa loại phòng
 
@@ -64,7 +66,6 @@ public class RoomType extends BaseEntity {
         @Column(name = "cover_image_url")
         private String coverImageUrl; // ảnh đại diện loại phòng
 
-        @ToString.Include
         @Builder.Default
         @Column(name = "is_active", nullable = false)
         private boolean active = true; // trạng thái hoạt động

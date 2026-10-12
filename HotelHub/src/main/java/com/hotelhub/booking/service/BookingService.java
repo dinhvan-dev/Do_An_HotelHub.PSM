@@ -13,7 +13,6 @@ import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 
 public interface BookingService {
 
@@ -25,22 +24,22 @@ public interface BookingService {
     /**
      * Khách làm thủ tục nhận phòng (gán số phòng vật lý, chuyển phòng sang OCCUPIED)
      */
-    BookingDetailResponse checkIn(UUID bookingId, CheckInRequest request);
+    BookingDetailResponse checkIn(String bookingId, CheckInRequest request);
 
     /**
      * Khách làm thủ tục trả phòng (chuyển phòng sang VACANT_DIRTY, cộng đêm tích lũy cho Guest)
      */
-    BookingDetailResponse checkOut(UUID bookingId, CheckOutRequest request);
+    BookingDetailResponse checkOut(String bookingId, CheckOutRequest request);
 
     /**
      * Hủy đơn đặt phòng (kèm lý do hủy)
      */
-    BookingDetailResponse cancelBooking(UUID bookingId, BookingCancelRequest request);
+    BookingDetailResponse cancelBooking(String bookingId, BookingCancelRequest request);
 
     /**
      * Xem chi tiết đơn đặt phòng theo ID
      */
-    BookingDetailResponse getBookingById(UUID id);
+    BookingDetailResponse getBookingById(String id);
 
     /**
      * Xem chi tiết đơn đặt phòng theo mã booking hiển thị (VD: BK-20261010-8921)

@@ -10,8 +10,6 @@ import com.hotelhub.guest.dto.response.GuestResponse;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
-import java.util.UUID;
-
 @Service
 public interface GuestService {
 
@@ -23,12 +21,12 @@ public interface GuestService {
     /**
      * Cập nhật thông tin khách hàng
      */
-    GuestResponse updateGuest(UUID id, GuestUpdateRequest request);
+    GuestResponse updateGuest(String id, GuestUpdateRequest request);
 
     /**
      * Lấy thông tin chi tiết khách hàng theo ID
      */
-    GuestResponse getGuestById(UUID id);
+    GuestResponse getGuestById(String id);
 
     /**
      * Tra cứu nhanh theo loại và số giấy tờ (CCCD/Passport)
@@ -43,20 +41,20 @@ public interface GuestService {
     /**
      * Đưa khách hàng vào Blacklist (Danh sách đen)
      */
-    GuestResponse blacklistGuest(UUID id, GuestBlacklistRequest request);
+    GuestResponse blacklistGuest(String id, GuestBlacklistRequest request);
 
     /**
      * Gỡ khách hàng khỏi Blacklist (Phục hồi về ACTIVE)
      */
-    GuestResponse unblacklistGuest(UUID id);
+    GuestResponse unblacklistGuest(String id);
 
     /**
      * Xóa mềm hồ sơ khách hàng
      */
-    void deleteGuest(UUID id);
+    void deleteGuest(String id);
 
     /**
      * Tích lũy số đêm/lượt lưu trú cho khách hàng và tự động nâng hạng VIP (được gọi khi Check-out)
      */
-    void incrementTotalStays(UUID id);
+    void incrementTotalStays(String id);
 }

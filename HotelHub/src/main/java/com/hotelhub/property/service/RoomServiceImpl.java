@@ -20,7 +20,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -63,7 +62,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional
-    public RoomResponse updateRoom(UUID id, RoomRequest request) {
+    public RoomResponse updateRoom(String id, RoomRequest request) {
         log.info("[RoomService] Cập nhật thông tin phòng ID: {}", id);
 
         Room room = findEntityById(id);
@@ -75,7 +74,7 @@ public class RoomServiceImpl implements RoomService {
         }
 
         // 2. Chặn đổi loại phòng khi đang có khách (Dùng mã lỗi 2011 riêng biệt)
-        if (!room.getRoomType().getId().equals(request.roomTypeId())) {
+        if (!room.getRoomType().getRoomTypeId().equals(request.roomTypeId())) {
             if (room.getStatus() == RoomStatus.OCCUPIED) {
                 log.warn("[RoomService] Cố tình đổi loại phòng khi phòng {} đang có khách!", room.getRoomNumber());
                 throw new BusinessException(PropertyErrorCode.CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED);
@@ -97,7 +96,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional
-    public RoomResponse updateRoomStatus(UUID id, RoomStatusUpdateRequest request) {
+    public RoomResponse updateRoomStatus(String id, RoomStatusUpdateRequest request) {
         log.info("[RoomService] Cập nhật trạng thái phòng ID: {} sang {}", id, request.status());
 
         Room room = findEntityById(id);
@@ -135,7 +134,7 @@ public class RoomServiceImpl implements RoomService {
     // =========================================================================
 
     @Override
-    public RoomResponse getRoomById(UUID id) {
+    public RoomResponse getRoomById(String id) {
         // Sử dụng findByIdAndDeletedFalse có @EntityGraph -> Tối ưu 1 câu SQL duy nhất
         Room room = roomRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
@@ -150,13 +149,13 @@ public class RoomServiceImpl implements RoomService {
     }
 
     @Override
-    public PageResponse<RoomResponse> searchRooms(RoomStatus status, Integer floor, UUID roomTypeId, Pageable pageable) {
+    public PageResponse<RoomResponse> searchRooms(RoomStatus status, Integer floor, String roomTypeId, Pageable pageable) {
         Page<Room> page = roomRepository.searchRooms(status, floor, roomTypeId, pageable);
         return PageResponse.from(page.map(propertyMapper::toResponse));
     }
 
     @Override
-    public List<RoomResponse> getAvailableRoomsByRoomType(UUID roomTypeId) {
+    public List<RoomResponse> getAvailableRoomsByRoomType(String roomTypeId) {
         List<Room> availableRooms = roomRepository.findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(
                 roomTypeId, RoomStatus.VACANT_CLEAN);
         return propertyMapper.toRoomResponseList(availableRooms);
@@ -168,7 +167,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional
-    public void deleteRoom(UUID id) {
+    public void deleteRoom(String id) {
         log.info("[RoomService] Yêu cầu xóa phòng ID: {}", id);
 
         Room room = findEntityById(id);
@@ -189,12 +188,12 @@ public class RoomServiceImpl implements RoomService {
     // HELPER METHODS NỘI BỘ
     // =========================================================================
 
-    private Room findEntityById(UUID id) {
+    private Room findEntityById(String id) {
         return roomRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
     }
 
-    private RoomType findActiveRoomType(UUID roomTypeId) {
+    private RoomType findActiveRoomType(String roomTypeId) {
         return roomTypeRepository.findById(roomTypeId)
                 .filter(rt -> !rt.isDeleted())
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));

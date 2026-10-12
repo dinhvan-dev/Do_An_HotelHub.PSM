@@ -5,14 +5,12 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDate;
-import java.util.UUID;
 
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@ToString(onlyExplicitlyIncluded = true)
 @Entity
 @Table(
         name = "guests",
@@ -26,16 +24,20 @@ public class Guest extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "id", updatable = false, nullable = false)
-    @Setter(AccessLevel.NONE)
-    @ToString.Include
-    private UUID id;
+    @Column(name = "id")
+    private String guestId;
 
-    @ToString.Include
+    public String getId() {
+        return this.guestId;
+    }
+
+    public void setId(String id) {
+        this.guestId = id;
+    }
+
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;
 
-    @ToString.Include
     @Column(name = "phone_number", nullable = false, length = 20)
     private String phoneNumber;
 
@@ -50,7 +52,6 @@ public class Guest extends BaseEntity {
     @Column(name = "id_type", nullable = false, length = 30)
     private IdType idType;
 
-    @ToString.Include
     @Column(name = "id_number", nullable = false, length = 50)
     private String idNumber;
 

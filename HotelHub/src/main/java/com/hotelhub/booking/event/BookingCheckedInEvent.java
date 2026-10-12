@@ -22,8 +22,8 @@ public class BookingCheckedInEvent implements Serializable {
     @Builder.Default
     private Instant occurredAt = Instant.now();
 
-    private UUID bookingId;
+    private String bookingId;
     private String bookingCode;
-    private UUID guestId;
-    private List<UUID> assignedRoomIds;
+    private String guestId;
+    private List<String> assignedRoomIds;
 }

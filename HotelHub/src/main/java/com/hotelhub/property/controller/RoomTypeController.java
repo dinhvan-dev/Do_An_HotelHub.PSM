@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/room-types")
@@ -40,7 +39,7 @@ public class RoomTypeController {
      * Dùng Regex định dạng đúng 36 ký tự UUID để tránh xung đột với /filter và /admin
      */
     @GetMapping("/{id:[a-fA-F0-9\\-]{36}}")
-    public ApiResponse<RoomTypeResponse> getRoomTypeById(@PathVariable UUID id) {
+    public ApiResponse<RoomTypeResponse> getRoomTypeById(@PathVariable String id) {
         return ApiResponse.success(roomTypeService.getRoomTypeById(id));
     }
 
@@ -81,7 +80,7 @@ public class RoomTypeController {
     @PutMapping("/{id:[a-fA-F0-9\\-]{36}}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public ApiResponse<RoomTypeResponse> updateRoomType(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody RoomTypeUpdateRequest request
     ) {
         return ApiResponse.success("Cập nhật loại phòng thành công", roomTypeService.updateRoomType(id, request));
@@ -89,7 +88,7 @@ public class RoomTypeController {
 
     @DeleteMapping("/{id:[a-fA-F0-9\\-]{36}}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<Void> deleteRoomType(@PathVariable UUID id) {
+    public ApiResponse<Void> deleteRoomType(@PathVariable String id) {
         roomTypeService.deleteRoomType(id);
         return ApiResponse.ok("Xóa loại phòng thành công");
     }

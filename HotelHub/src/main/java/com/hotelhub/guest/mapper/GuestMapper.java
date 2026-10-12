@@ -15,12 +15,14 @@ import java.util.List;
 )
 public interface GuestMapper {
 
-    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "guestId", ignore = true)
     Guest toEntity(GuestCreateRequest request);
 
-    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "guestId", ignore = true)
     void updateEntityFromRequest(GuestUpdateRequest request, @MappingTarget Guest guest);
 
+    @Mapping(target = "guestId", source = "guestId")
+    @Mapping(target = "id", source = "guestId")
     GuestResponse toResponse(Guest guest);
 
     List<GuestResponse> toResponseList(List<Guest> guests);

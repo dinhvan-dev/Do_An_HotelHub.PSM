@@ -10,12 +10,12 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
-import java.util.UUID;
 
 @Repository
-public interface BookingItemRepository extends JpaRepository<BookingItem, UUID> {
+public interface BookingItemRepository extends JpaRepository<BookingItem, String> {
 
-    List<BookingItem> findAllByBookingIdAndDeletedFalse(UUID bookingId);
+    @Query("SELECT bi FROM BookingItem bi WHERE bi.booking.bookingId = :bookingId AND bi.deleted = false")
+    List<BookingItem> findAllByBookingIdAndDeletedFalse(@Param("bookingId") String bookingId);
 
     /**
      * VŨ KHÍ CHỐNG OVERBOOKING HOÀN HẢO:
@@ -32,7 +32,7 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, UUID> 
           AND bi.deleted = false
     """)
     long countBookedRoomsByRoomTypeAndDateRange(
-            @Param("roomTypeId") UUID roomTypeId,
+            @Param("roomTypeId") String roomTypeId,
             @Param("statuses") Collection<BookingStatus> statuses,
             @Param("checkInDate") LocalDate checkInDate,
             @Param("checkOutDate") LocalDate checkOutDate
@@ -46,7 +46,7 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, UUID> 
         SELECT CASE WHEN COUNT(bi) > 0 THEN true ELSE false END FROM BookingItem bi
         JOIN bi.booking b
         WHERE bi.roomId = :roomId
-          AND (:excludeBookingItemId IS NULL OR bi.id <> :excludeBookingItemId)
+          AND (:excludeBookingItemId IS NULL OR bi.bookingItemId <> :excludeBookingItemId)
           AND b.status IN :statuses
           AND b.checkInDate < :checkOutDate
           AND b.checkOutDate > :checkInDate
@@ -54,8 +54,8 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, UUID> 
           AND bi.deleted = false
     """)
     boolean existsConflictingRoomAssignment(
-            @Param("roomId") UUID roomId,
-            @Param("excludeBookingItemId") UUID excludeBookingItemId,
+            @Param("roomId") String roomId,
+            @Param("excludeBookingItemId") String excludeBookingItemId,
             @Param("statuses") Collection<BookingStatus> statuses,
             @Param("checkInDate") LocalDate checkInDate,
             @Param("checkOutDate") LocalDate checkOutDate

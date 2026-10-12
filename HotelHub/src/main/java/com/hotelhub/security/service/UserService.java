@@ -5,7 +5,6 @@ import com.hotelhub.security.domain.User;
 import com.hotelhub.security.domain.UserStatus;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Service quản lý thông tin tài khoản người dùng và nhân sự Resort.
@@ -15,7 +14,7 @@ public interface UserService {
     /**
      * Tìm người dùng theo ID (trả về Entity để các module khác liên kết trực tiếp)
      */
-    User findById(UUID id);
+    User findById(String id);
 
     /**
      * Tìm người dùng theo Username
@@ -30,15 +29,15 @@ public interface UserService {
     /**
      * Khóa hoặc mở khóa tài khoản (Dành cho Quản trị viên)
      */
-    void changeUserStatus(UUID id, UserStatus newStatus);
+    void changeUserStatus(String id, UserStatus newStatus);
 
     /**
      * Xóa mềm tài khoản (Soft Delete)
      */
-    void deleteUser(UUID id);
+    void deleteUser(String id);
 
     /**
      * Kiểm tra người dùng có tồn tại theo ID hay không
      */
-    boolean existsById(UUID id);
+    boolean existsById(String id);
 }

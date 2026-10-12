@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.util.Date;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -111,9 +110,8 @@ public class JwtTokenProvider {
     /**
      * Lấy userId từ JWT
      */
-    public UUID getUserIdFromJwt(String token) {
-        String userIdStr = getClaimsFromJwt(token).get("userId", String.class);
-        return UUID.fromString(userIdStr);
+    public String getUserIdFromJwt(String token) {
+        return getClaimsFromJwt(token).get("userId", String.class);
     }
 
     /**

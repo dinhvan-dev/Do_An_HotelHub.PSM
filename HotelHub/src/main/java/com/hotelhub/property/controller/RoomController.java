@@ -18,7 +18,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/rooms")
@@ -36,15 +35,15 @@ public class RoomController {
     public ApiResponse<PageResponse<RoomResponse>> searchRooms(
             @RequestParam(required = false) RoomStatus status,
             @RequestParam(required = false) Integer floor,
-            @RequestParam(required = false) UUID roomTypeId,
+            @RequestParam(required = false) String roomTypeId,
             @ParameterObject @PageableDefault(size = 20, sort = "roomNumber", direction = Sort.Direction.ASC) Pageable pageable
     ) {
         return ApiResponse.success(roomService.searchRooms(status, floor, roomTypeId, pageable));
     }
 
-    @GetMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER')")
-    public ApiResponse<RoomResponse> getRoomById(@PathVariable UUID id) {
+    public ApiResponse<RoomResponse> getRoomById(@PathVariable String id) {
         return ApiResponse.success(roomService.getRoomById(id));
     }
 
@@ -56,7 +55,7 @@ public class RoomController {
 
     @GetMapping("/available")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
-    public ApiResponse<List<RoomResponse>> getAvailableRooms(@RequestParam UUID roomTypeId) {
+    public ApiResponse<List<RoomResponse>> getAvailableRooms(@RequestParam String roomTypeId) {
         return ApiResponse.success(roomService.getAvailableRoomsByRoomType(roomTypeId));
     }
 
@@ -64,10 +63,10 @@ public class RoomController {
     // 2. VẬN HÀNH BUỒNG PHÒNG (HOUSEKEEPING)
     // =========================================================================
 
-    @PatchMapping("/{id:[a-fA-F0-9\\-]{36}}/status")
+    @PatchMapping("/{id}/status")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER')")
     public ApiResponse<RoomResponse> updateRoomStatus(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody RoomStatusUpdateRequest request
     ) {
         return ApiResponse.success("Cập nhật trạng thái phòng thành công", roomService.updateRoomStatus(id, request));
@@ -84,18 +83,18 @@ public class RoomController {
         return ApiResponse.created("Tạo mới phòng thành công", roomService.createRoom(request));
     }
 
-    @PutMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public ApiResponse<RoomResponse> updateRoom(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody RoomRequest request
     ) {
         return ApiResponse.success("Cập nhật thông tin phòng thành công", roomService.updateRoom(id, request));
     }
 
-    @DeleteMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    public ApiResponse<Void> deleteRoom(@PathVariable UUID id) {
+    public ApiResponse<Void> deleteRoom(@PathVariable String id) {
         roomService.deleteRoom(id);
         return ApiResponse.ok("Xóa phòng thành công");
     }

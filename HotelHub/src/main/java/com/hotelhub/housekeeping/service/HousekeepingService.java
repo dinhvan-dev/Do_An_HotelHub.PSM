@@ -1,0 +1,33 @@
+package com.hotelhub.housekeeping.service;
+
+import com.hotelhub.housekeeping.dto.request.AssignTaskRequest;
+import com.hotelhub.housekeeping.dto.request.CompleteTaskRequest;
+import com.hotelhub.housekeeping.dto.request.CreateTaskRequest;
+import com.hotelhub.housekeeping.dto.response.HousekeepingTaskResponse;
+import com.hotelhub.housekeeping.dto.response.RoomCleaningSummaryResponse;
+import com.hotelhub.housekeeping.enums.TaskStatus;
+
+import java.util.List;
+
+
+public interface HousekeepingService {
+
+    // 1. Tự động tạo Task dọn phòng khi khách Check-out (Phục vụ Booking)
+    void autoCreateCheckoutTask(String roomId);
+
+    // 2. Tạo Task dọn phòng thủ công (Khi lễ tân muốn yêu cầu dọn phòng đột xuất)
+    HousekeepingTaskResponse createTask(CreateTaskRequest request);
+
+    // 3. Bắt đầu dọn phòng (PENDING -> IN_PROGRESS)
+    HousekeepingTaskResponse startCleaning(String taskId);
+
+    // 4. Hoàn tất dọn phòng (IN_PROGRESS -> COMPLETED, đưa phòng về VACANT_CLEAN cho Booking)
+    HousekeepingTaskResponse completeCleaning(String taskId, CompleteTaskRequest request);
+
+    // 5. Xem chi tiết task & Danh sách phòng cần dọn
+    HousekeepingTaskResponse getTaskById(String taskId);
+    List<HousekeepingTaskResponse> getTasks(TaskStatus status, Integer floor);
+
+    // 6. Dashboard thống kê số phòng sạch/bẩn phục vụ Lễ tân điều phối phòng
+    RoomCleaningSummaryResponse getCleaningSummary();
+}

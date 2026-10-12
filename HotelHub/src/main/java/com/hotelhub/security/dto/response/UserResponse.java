@@ -5,7 +5,6 @@ import com.hotelhub.security.domain.UserStatus;
 import lombok.*;
 
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * DTO thuần túy mang dữ liệu người dùng trả về cho Client.
@@ -18,7 +17,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class UserResponse {
 
-    private UUID id;
+    private String id;
     private String username;
     private String email;
     private String fullName;

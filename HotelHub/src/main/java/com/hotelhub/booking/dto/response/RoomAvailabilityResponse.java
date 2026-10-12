@@ -3,7 +3,6 @@ package com.hotelhub.booking.dto.response;
 import lombok.*;
 
 import java.math.BigDecimal;
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -12,7 +11,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class RoomAvailabilityResponse {
 
-    private UUID roomTypeId;
+    private String roomTypeId;
     private String roomTypeName;
     private String roomTypeCode;
     private BigDecimal basePrice;

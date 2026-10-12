@@ -8,15 +8,14 @@ import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.UUID;
 
 public interface RoomTypeService {
 
     RoomTypeResponse createRoomType(RoomTypeCreateRequest request);
 
-    RoomTypeResponse updateRoomType(UUID id, RoomTypeUpdateRequest request);
+    RoomTypeResponse updateRoomType(String id, RoomTypeUpdateRequest request);
 
-    RoomTypeResponse getRoomTypeById(UUID id);
+    RoomTypeResponse getRoomTypeById(String id);
 
     RoomTypeResponse getRoomTypeByCode(String code);
 
@@ -30,5 +29,5 @@ public interface RoomTypeService {
      */
     List<RoomTypeResponse> filterRoomTypes(int adults, int children, BigDecimal minPrice, BigDecimal maxPrice);
 
-    void deleteRoomType(UUID id);
+    void deleteRoomType(String id);
 }

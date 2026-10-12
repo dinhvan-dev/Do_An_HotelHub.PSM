@@ -12,23 +12,23 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
-public interface BookingRepository extends JpaRepository<Booking, UUID> {
+public interface BookingRepository extends JpaRepository<Booking, String> {
 
     /**
      * Tìm đơn đặt phòng theo ID (không tải kèm danh sách phòng con)
      */
-    Optional<Booking> findByIdAndDeletedFalse(UUID id);
+    @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.deleted = false")
+    Optional<Booking> findByIdAndDeletedFalse(@Param("id") String id);
 
     /**
      * Tải trọn vẹn đơn đặt phòng cùng danh sách items bằng EntityGraph đã khai báo ở Booking.java
      * Triệt tiêu N+1 Query khi xem chi tiết hoặc in hóa đơn
      */
     @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
-    @Query("SELECT b FROM Booking b WHERE b.id = :id AND b.deleted = false")
-    Optional<Booking> findByIdWithItems(@Param("id") UUID id);
+    @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.deleted = false")
+    Optional<Booking> findByIdWithItems(@Param("id") String id);
 
     /**
      * Tra cứu theo mã đặt phòng hiển thị (VD: BK-20261010-8921) kèm danh sách items

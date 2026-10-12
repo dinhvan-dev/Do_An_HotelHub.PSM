@@ -2,10 +2,9 @@ package com.hotelhub.booking.dto.request;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
-
-import java.util.UUID;
 
 @Getter
 @Setter
@@ -14,8 +13,8 @@ import java.util.UUID;
 @AllArgsConstructor
 public class BookingItemRequest {
 
-    @NotNull(message = "ID hạng phòng không được để trống")
-    private UUID roomTypeId;
+    @NotBlank(message = "ID hạng phòng không được để trống")
+    private String roomTypeId;
 
     @NotNull(message = "Số lượng người lớn không được để trống")
     @Min(value = 1, message = "Mỗi phòng phải có ít nhất 1 người lớn")

@@ -22,9 +22,9 @@ public class BookingCancelledEvent implements Serializable {
     @Builder.Default
     private Instant occurredAt = Instant.now();
 
-    private UUID bookingId;
+    private String bookingId;
     private String bookingCode;
-    private UUID guestId;
+    private String guestId;
     private String cancelReason;
     private BigDecimal depositAmount;
 }

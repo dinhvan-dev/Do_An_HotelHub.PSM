@@ -13,10 +13,9 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
-public interface RoomTypeRepository extends JpaRepository<RoomType, UUID>,
+public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
         JpaSpecificationExecutor<RoomType> {
 
     /**
@@ -24,7 +23,8 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, UUID>,
      */
     Optional<RoomType> findByCodeAndDeletedFalse(String code);
 
-    Optional<RoomType> findByIdAndDeletedFalse(UUID id);
+    @Query("SELECT rt FROM RoomType rt WHERE rt.roomTypeId = :id AND rt.deleted = false")
+    Optional<RoomType> findByIdAndDeletedFalse(@Param("id") String id);
 
     /**
      * Lấy chi tiết Loại phòng kèm luôn Tiện ích (Eager fetch amenities)
@@ -36,7 +36,8 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, UUID>,
 
     boolean existsByCodeAndDeletedFalse(String code);
 
-    boolean existsByCodeAndIdNotAndDeletedFalse(String code, UUID id);
+    @Query("SELECT COUNT(rt) > 0 FROM RoomType rt WHERE rt.code = :code AND rt.roomTypeId <> :id AND rt.deleted = false")
+    boolean existsByCodeAndIdNotAndDeletedFalse(@Param("code") String code, @Param("id") String id);
 
     /**
      * Lấy danh sách đang kinh doanh cho trang chủ (chỉ lấy loại phòng active và chưa xóa)
@@ -61,8 +62,8 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, UUID>,
     );
 
     @EntityGraph(attributePaths = {"amenities"})
-    @Query("SELECT rt FROM RoomType rt WHERE rt.id = :id AND rt.deleted = false")
-    Optional<RoomType> findByIdWithAmenities(@Param("id") UUID id);
+    @Query("SELECT rt FROM RoomType rt WHERE rt.roomTypeId = :id AND rt.deleted = false")
+    Optional<RoomType> findByIdWithAmenities(@Param("id") String id);
 
     /**
      * Phân trang quản trị Admin

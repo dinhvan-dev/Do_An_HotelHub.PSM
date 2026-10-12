@@ -12,16 +12,17 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
-public interface GuestRepository extends JpaRepository<Guest, UUID> {
+public interface GuestRepository extends JpaRepository<Guest, String> {
 
-    Optional<Guest> findByIdAndDeletedFalse(UUID id);
+    @Query("SELECT g FROM Guest g WHERE g.guestId = :id AND g.deleted = false")
+    Optional<Guest> findByIdAndDeletedFalse(@Param("id") String id);
 
     boolean existsByIdTypeAndIdNumberAndDeletedFalse(IdType idType, String idNumber);
 
-    boolean existsByIdTypeAndIdNumberAndIdNotAndDeletedFalse(IdType idType, String idNumber, UUID excludeId);
+    @Query("SELECT COUNT(g) > 0 FROM Guest g WHERE g.idType = :idType AND g.idNumber = :idNumber AND g.guestId <> :excludeId AND g.deleted = false")
+    boolean existsByIdTypeAndIdNumberAndIdNotAndDeletedFalse(@Param("idType") IdType idType, @Param("idNumber") String idNumber, @Param("excludeId") String excludeId);
 
     Optional<Guest> findByIdTypeAndIdNumberAndDeletedFalse(IdType idType, String idNumber);
 

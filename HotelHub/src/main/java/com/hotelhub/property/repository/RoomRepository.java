@@ -13,14 +13,14 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
-public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificationExecutor<Room> {
+public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecificationExecutor<Room> {
 
     // Eager fetch RoomType khi tìm theo ID để mapper không bị Lazy Exception
     @EntityGraph(attributePaths = {"roomType"})
-    Optional<Room> findByIdAndDeletedFalse(UUID id);    
+    @Query("SELECT r FROM Room r WHERE r.roomId = :id AND r.deleted = false")
+    Optional<Room> findByIdAndDeletedFalse(@Param("id") String id);    
 
     // Eager fetch RoomType khi tìm theo số phòng để mapper không bị Lazy Exception
     @EntityGraph(attributePaths = {"roomType"})
@@ -28,18 +28,20 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
 
     boolean existsByRoomNumberAndDeletedFalse(String roomNumber);
 
-    boolean existsByRoomNumberAndIdNotAndDeletedFalse(String roomNumber, UUID id);
+    @Query("SELECT COUNT(r) > 0 FROM Room r WHERE r.roomNumber = :roomNumber AND r.roomId <> :id AND r.deleted = false")
+    boolean existsByRoomNumberAndIdNotAndDeletedFalse(@Param("roomNumber") String roomNumber, @Param("id") String id);
 
-    Long countByRoomTypeIdAndActiveTrueAndDeletedFalse(UUID roomTypeId);
+    @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.active = true AND r.deleted = false")
+    Long countByRoomTypeIdAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId);
 
     /**
      * Tìm phòng khả dụng: Phải đang ACTIVE và chưa bị xóa
      */
-    List<Room> findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(UUID roomTypeId, RoomStatus status);
+    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false")
+    List<Room> findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId, @Param("status") RoomStatus status);
 
-    long countByRoomTypeIdAndDeletedFalse(UUID roomTypeId);
-
-    
+    @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.deleted = false")
+    long countByRoomTypeIdAndDeletedFalse(@Param("roomTypeId") String roomTypeId);
 
     /**
      * Tải danh sách phòng kèm luôn RoomType trong 1 QUERY DUY NHẤT (Chống N+1)
@@ -48,12 +50,16 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
     @Query("SELECT r FROM Room r " +
             "WHERE (:status IS NULL OR r.status = :status) " +
             "AND (:floor IS NULL OR r.floor = :floor) " +
-            "AND (:roomTypeId IS NULL OR r.roomType.id = :roomTypeId) " +
+            "AND (:roomTypeId IS NULL OR r.roomType.roomTypeId = :roomTypeId) " +
             "AND r.deleted = false")
     Page<Room> searchRooms(
             @Param("status") RoomStatus status,
             @Param("floor") Integer floor,
-            @Param("roomTypeId") UUID roomTypeId,
+            @Param("roomTypeId") String roomTypeId,
             Pageable pageable
     );
+
+    long countByDeletedFalse();
+
+    long countByStatusAndDeletedFalse(RoomStatus status);
 }

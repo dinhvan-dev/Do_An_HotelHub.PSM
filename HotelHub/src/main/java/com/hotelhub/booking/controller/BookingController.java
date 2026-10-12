@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/bookings")
@@ -44,9 +43,9 @@ public class BookingController {
         return ApiResponse.success(bookingService.searchBookings(criteria, pageable));
     }
 
-    @GetMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
-    public ApiResponse<BookingDetailResponse> getBookingById(@PathVariable UUID id) {
+    public ApiResponse<BookingDetailResponse> getBookingById(@PathVariable String id) {
         return ApiResponse.success(bookingService.getBookingById(id));
     }
 
@@ -85,28 +84,28 @@ public class BookingController {
     // 3. QUY TRÌNH VẬN HÀNH: CHECK-IN, CHECK-OUT & HỦY ĐƠN
     // =========================================================================
 
-    @PostMapping("/{id:[a-fA-F0-9\\-]{36}}/check-in")
+    @PostMapping("/{id}/check-in")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<BookingDetailResponse> checkIn(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody CheckInRequest request
     ) {
         return ApiResponse.success("Làm thủ tục nhận phòng (Check-in) thành công", bookingService.checkIn(id, request));
     }
 
-    @PostMapping("/{id:[a-fA-F0-9\\-]{36}}/check-out")
+    @PostMapping("/{id}/check-out")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<BookingDetailResponse> checkOut(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody CheckOutRequest request
     ) {
         return ApiResponse.success("Làm thủ tục trả phòng (Check-out) thành công", bookingService.checkOut(id, request));
     }
 
-    @PostMapping("/{id:[a-fA-F0-9\\-]{36}}/cancel")
+    @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<BookingDetailResponse> cancelBooking(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody BookingCancelRequest request
     ) {
         return ApiResponse.success("Hủy đơn đặt phòng thành công", bookingService.cancelBooking(id, request));

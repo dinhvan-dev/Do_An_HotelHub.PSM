@@ -1,5 +1,6 @@
 package com.hotelhub.booking.service;
 
+import com.hotelhub.billing.service.BillingService;
 import com.hotelhub.booking.config.BookingKafkaConfig;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
@@ -62,6 +63,7 @@ public class BookingServiceImpl implements BookingService {
     private final RoomRepository roomRepository;
     private final BookingMapper bookingMapper;
     private final BookingStateValidator stateValidator;
+    private final BillingService billingService;
     private final RedissonClient redissonClient;
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
@@ -78,7 +80,7 @@ public class BookingServiceImpl implements BookingService {
         log.info("[BookingService] Bắt đầu quy trình tạo đơn đặt phòng cho khách ID: {}", request.getGuestId());
 
         // Thu thập các RoomType cần khóa
-        Set<UUID> roomTypeIds = request.getItems().stream()
+        Set<String> roomTypeIds = request.getItems().stream()
                 .map(BookingItemRequest::getRoomTypeId)
                 .collect(Collectors.toSet());
 
@@ -130,11 +132,11 @@ public class BookingServiceImpl implements BookingService {
         }
 
         // Kiểm tra số lượng phòng trống của từng loại
-        Map<UUID, Long> roomTypeCounts = request.getItems().stream()
+        Map<String, Long> roomTypeCounts = request.getItems().stream()
                 .collect(Collectors.groupingBy(BookingItemRequest::getRoomTypeId, Collectors.counting()));
 
-        for (Map.Entry<UUID, Long> entry : roomTypeCounts.entrySet()) {
-            UUID roomTypeId = entry.getKey();
+        for (Map.Entry<String, Long> entry : roomTypeCounts.entrySet()) {
+            String roomTypeId = entry.getKey();
             long requiredCount = entry.getValue();
 
             long totalPhysical = roomRepository.countByRoomTypeIdAndActiveTrueAndDeletedFalse(roomTypeId);
@@ -180,6 +182,9 @@ public class BookingServiceImpl implements BookingService {
         booking.setTotalAmount(totalAmount);
         Booking savedBooking = bookingRepository.save(booking);
 
+        // Khởi tạo hóa đơn ghi nhận Tiền phòng gốc và Tiền cọc (nếu có)
+        billingService.initializeBookingBilling(savedBooking);
+
         BookingCreatedEvent createdEvent = BookingCreatedEvent.builder()
                 .bookingId(savedBooking.getId())
                 .bookingCode(savedBooking.getBookingCode())
@@ -202,14 +207,14 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
-    public BookingDetailResponse checkIn(UUID bookingId, CheckInRequest request) {
+    public BookingDetailResponse checkIn(String bookingId, CheckInRequest request) {
         log.info("[BookingService] Check-in đơn đặt phòng ID: {}", bookingId);
 
         Booking booking = findBookingWithItems(bookingId);
         stateValidator.validateTransition(booking.getStatus(), BookingStatus.CHECKED_IN);
 
-        Map<UUID, UUID> assignmentMap = new HashMap<>();
-        Set<UUID> assignedRooms = new HashSet<>();
+        Map<String, String> assignmentMap = new HashMap<>();
+        Set<String> assignedRooms = new HashSet<>();
 
         for (CheckInRequest.RoomAssignment assignment : request.getRoomAssignments()) {
             if (!assignedRooms.add(assignment.getRoomId())) {
@@ -219,7 +224,10 @@ public class BookingServiceImpl implements BookingService {
         }
 
         for (BookingItem item : booking.getItems()) {
-            UUID roomId = assignmentMap.get(item.getId());
+            String roomId = assignmentMap.get(item.getBookingItemId());
+            if (roomId == null) {
+                roomId = assignmentMap.get(item.getId());
+            }
             if (roomId == null) {
                 throw new BusinessException(BookingErrorCode.ROOM_NOT_AVAILABLE);
             }
@@ -227,7 +235,7 @@ public class BookingServiceImpl implements BookingService {
             Room room = roomRepository.findByIdAndDeletedFalse(roomId)
                     .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
 
-            if (!room.getRoomType().getId().equals(item.getRoomTypeId())) {
+            if (!room.getRoomType().getRoomTypeId().equals(item.getRoomTypeId())) {
                 throw new BusinessException(PropertyErrorCode.CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED);
             }
 
@@ -236,7 +244,7 @@ public class BookingServiceImpl implements BookingService {
             }
 
             if (bookingItemRepository.existsConflictingRoomAssignment(
-                    roomId, item.getId(), HOLD_STATUSES, booking.getCheckInDate(), booking.getCheckOutDate())) {
+                    roomId, item.getBookingItemId(), HOLD_STATUSES, booking.getCheckInDate(), booking.getCheckOutDate())) {
                 throw new BusinessException(BookingErrorCode.ROOM_NOT_AVAILABLE);
             }
 
@@ -248,7 +256,7 @@ public class BookingServiceImpl implements BookingService {
         booking.setStatus(BookingStatus.CHECKED_IN);
         Booking updatedBooking = bookingRepository.save(booking);
 
-        List<UUID> assignedRoomIds = booking.getItems().stream()
+        List<String> assignedRoomIds = booking.getItems().stream()
                 .map(BookingItem::getRoomId)
                 .filter(Objects::nonNull)
                 .toList();
@@ -270,14 +278,22 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
-    public BookingDetailResponse checkOut(UUID bookingId, CheckOutRequest request) {
+    public BookingDetailResponse checkOut(String bookingId, CheckOutRequest request) {
         log.info("[BookingService] Check-out đơn ID: {}", bookingId);
 
         Booking booking = findBookingWithItems(bookingId);
         stateValidator.validateTransition(booking.getStatus(), BookingStatus.CHECKED_OUT);
 
+        // Chốt chặn 1: Mọi phụ phí (minibar, giặt ủi, hư hại...) phải được ghi nhận vào hóa đơn trước khi Check-out
         if (request.getDamageSurcharge() != null && request.getDamageSurcharge().compareTo(BigDecimal.ZERO) > 0) {
-            booking.setTotalAmount(booking.getTotalAmount().add(request.getDamageSurcharge()));
+            log.warn("[BookingService] Phát hiện phụ phí phát sinh {} chưa được thanh toán qua hóa đơn!", request.getDamageSurcharge());
+            throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
+        }
+
+        // Chốt chặn 2: Toàn bộ hóa đơn phải được tất toán đủ (balance <= 0)
+        if (!billingService.isBookingSettled(booking.getId())) {
+            log.warn("[BookingService] Đơn đặt phòng {} chưa thanh toán đủ số dư, từ chối Check-out!", booking.getBookingCode());
+            throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
 
         for (BookingItem item : booking.getItems()) {
@@ -303,7 +319,7 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
-    public BookingDetailResponse cancelBooking(UUID bookingId, BookingCancelRequest request) {
+    public BookingDetailResponse cancelBooking(String bookingId, BookingCancelRequest request) {
         log.info("[BookingService] Hủy đơn đặt phòng ID: {}", bookingId);
 
         Booking booking = findBookingWithItems(bookingId);
@@ -322,7 +338,7 @@ public class BookingServiceImpl implements BookingService {
     // =========================================================================
 
     @Override
-    public BookingDetailResponse getBookingById(UUID id) {
+    public BookingDetailResponse getBookingById(String id) {
         return enrichBookingDetail(findBookingWithItems(id));
     }
 
@@ -379,7 +395,7 @@ public class BookingServiceImpl implements BookingService {
     // HELPER METHODS
     // =========================================================================
 
-    private Booking findBookingWithItems(UUID id) {
+    private Booking findBookingWithItems(String id) {
         return bookingRepository.findByIdWithItems(id)
                 .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
     }
@@ -416,8 +432,8 @@ public class BookingServiceImpl implements BookingService {
     }
 
     private void enrichGuestInfoForResponses(List<BookingResponse> responses) {
-        Set<UUID> guestIds = responses.stream().map(BookingResponse::getGuestId).collect(Collectors.toSet());
-        Map<UUID, Guest> guestMap = guestRepository.findAllById(guestIds).stream()
+        Set<String> guestIds = responses.stream().map(BookingResponse::getGuestId).collect(Collectors.toSet());
+        Map<String, Guest> guestMap = guestRepository.findAllById(guestIds).stream()
                 .collect(Collectors.toMap(Guest::getId, g -> g));
 
         for (BookingResponse resp : responses) {

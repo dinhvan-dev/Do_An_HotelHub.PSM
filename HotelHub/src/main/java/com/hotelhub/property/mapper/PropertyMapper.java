@@ -25,6 +25,7 @@ public interface PropertyMapper {
     // 1. ÁNH XẠ CHO ROOM TYPE (LOẠI PHÒNG)
     // =========================================================================
 
+    @Mapping(target = "roomTypeId", ignore = true)
     RoomType toEntity(RoomTypeCreateRequest request);
 
     /**
@@ -32,6 +33,7 @@ public interface PropertyMapper {
      * - Bỏ qua trường 'code' (khóa nghiệp vụ bất biến)
      * - Bỏ qua 'amenities' và 'galleryImages' để xử lý an toàn trong @AfterMapping
      */
+    @Mapping(target = "roomTypeId", ignore = true)
     @Mapping(target = "code", ignore = true)
     @Mapping(target = "amenities", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
@@ -54,6 +56,8 @@ public interface PropertyMapper {
         }
     }
 
+    @Mapping(source = "roomTypeId", target = "roomTypeId")
+    @Mapping(source = "roomTypeId", target = "id")
     RoomTypeResponse toResponse(RoomType roomType);
 
     List<RoomTypeResponse> toRoomTypeResponseList(List<RoomType> roomTypes);
@@ -69,16 +73,20 @@ public interface PropertyMapper {
      */
     @Mapping(target = "roomType", ignore = true)
     @Mapping(target = "status", ignore = true)
+    @Mapping(target = "roomId", ignore = true)
     Room toEntity(RoomRequest request);
 
     @Mapping(target = "roomType", ignore = true)
     @Mapping(target = "status", ignore = true)
+    @Mapping(target = "roomId", ignore = true)
     void updateEntityFromRequest(RoomRequest request, @MappingTarget Room room);
 
     /**
      * Ánh xạ phẳng từ Room sang Flat DTO RoomResponse
      */
-    @Mapping(source = "roomType.id", target = "roomTypeId")
+    @Mapping(source = "roomId", target = "roomId")
+    @Mapping(source = "roomId", target = "id")
+    @Mapping(source = "roomType.roomTypeId", target = "roomTypeId")
     @Mapping(source = "roomType.name", target = "roomTypeName")
     @Mapping(source = "roomType.code", target = "roomTypeCode")
     @Mapping(source = "roomType.basePrice", target = "basePrice")

@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Hiện thực chi tiết nghiệp vụ quản lý tài khoản người dùng.
@@ -27,7 +26,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional(readOnly = true)
-    public User findById(UUID id) {
+    public User findById(String id) {
         return userRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(SecurityErrorCode.USER_NOT_FOUND, "Không tìm thấy người dùng với ID: " + id));
     }
@@ -48,7 +47,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public void changeUserStatus(UUID id, UserStatus newStatus) {
+    public void changeUserStatus(String id, UserStatus newStatus) {
         User user = findById(id);
         user.setStatus(newStatus);
         userRepository.save(user);
@@ -57,7 +56,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public void deleteUser(UUID id) {
+    public void deleteUser(String id) {
         User user = findById(id);
         user.setDeleted(true); // Soft delete: Chỉ đánh dấu xóa, không xóa vật lý khỏi DB
         userRepository.save(user);
@@ -66,7 +65,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional(readOnly = true)
-    public boolean existsById(UUID id) {
+    public boolean existsById(String id) {
         return userRepository.existsById(id);
     }
 }

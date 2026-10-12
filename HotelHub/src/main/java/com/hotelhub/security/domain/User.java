@@ -6,7 +6,6 @@ import lombok.*;
 
 import java.util.HashSet;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Thực thể Người dùng (User) đại diện cho tài khoản đăng nhập trong toàn hệ thống.
@@ -18,19 +17,21 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(
-        name = "users",
-        indexes = {
-                @Index(name = "idx_users_username", columnList = "username", unique = true),
-                @Index(name = "idx_users_email", columnList = "email", unique = true)
-        }
-)
+@Table(name = "users")
 public class User extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "id", updatable = false, nullable = false)
-    private UUID id;
+    @Column(name = "id", length = 36, updatable = false, nullable = false)
+    private String userId;
+
+    public String getId() {
+        return this.userId;
+    }
+
+    public void setId(String id) {
+        this.userId = id;
+    }
 
     @Column(name = "username", nullable = false, unique = true, length = 50)
     private String username;

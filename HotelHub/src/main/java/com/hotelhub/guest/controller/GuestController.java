@@ -19,8 +19,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.UUID;
-
 @RestController
 @RequestMapping("/api/v1/guests")
 @RequiredArgsConstructor
@@ -41,9 +39,9 @@ public class GuestController {
         return ApiResponse.success(guestService.searchGuests(criteria, pageable));
     }
 
-    @GetMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
-    public ApiResponse<GuestResponse> getGuestById(@PathVariable UUID id) {
+    public ApiResponse<GuestResponse> getGuestById(@PathVariable String id) {
         return ApiResponse.success(guestService.getGuestById(id));
     }
 
@@ -70,10 +68,10 @@ public class GuestController {
         return ApiResponse.created("Tạo mới hồ sơ khách hàng thành công", guestService.createGuest(request));
     }
 
-    @PutMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<GuestResponse> updateGuest(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody GuestUpdateRequest request
     ) {
         return ApiResponse.success("Cập nhật thông tin khách hàng thành công", guestService.updateGuest(id, request));
@@ -83,18 +81,18 @@ public class GuestController {
     // 3. QUẢN LÝ BLACKLIST (CHỈ DÀNH CHO MANAGER & ADMIN)
     // =========================================================================
 
-    @PatchMapping("/{id:[a-fA-F0-9\\-]{36}}/blacklist")
+    @PatchMapping("/{id}/blacklist")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public ApiResponse<GuestResponse> blacklistGuest(
-            @PathVariable UUID id,
+            @PathVariable String id,
             @Valid @RequestBody GuestBlacklistRequest request
     ) {
         return ApiResponse.success("Đã đưa khách hàng vào danh sách đen", guestService.blacklistGuest(id, request));
     }
 
-    @DeleteMapping("/{id:[a-fA-F0-9\\-]{36}}/blacklist")
+    @DeleteMapping("/{id}/blacklist")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    public ApiResponse<GuestResponse> unblacklistGuest(@PathVariable UUID id) {
+    public ApiResponse<GuestResponse> unblacklistGuest(@PathVariable String id) {
         return ApiResponse.success("Đã gỡ khách hàng khỏi danh sách đen", guestService.unblacklistGuest(id));
     }
 
@@ -102,9 +100,9 @@ public class GuestController {
     // 4. XÓA MỀM HỒ SƠ (CHỈ DÀNH CHO MANAGER & ADMIN)
     // =========================================================================
 
-    @DeleteMapping("/{id:[a-fA-F0-9\\-]{36}}")
+    @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    public ApiResponse<Void> deleteGuest(@PathVariable UUID id) {
+    public ApiResponse<Void> deleteGuest(@PathVariable String id) {
         guestService.deleteGuest(id);
         return ApiResponse.ok("Xóa hồ sơ khách hàng thành công");
     }

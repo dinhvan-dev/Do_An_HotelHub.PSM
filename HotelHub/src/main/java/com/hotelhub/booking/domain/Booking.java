@@ -10,50 +10,50 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@ToString(onlyExplicitlyIncluded = true)
 @Entity
-@Table(name = "bookings", indexes = {
-                @Index(name = "idx_bookings_code", columnList = "booking_code", unique = true),
-                @Index(name = "idx_bookings_guest", columnList = "guest_id"),
-                // Composite Index tối ưu tuyệt đối cho câu truy vấn kiểm tra trùng lịch đặt
-                // phòng
-                @Index(name = "idx_bookings_dates_status", columnList = "check_in_date, check_out_date, status")
-})
+@Table(
+        name = "bookings",
+        indexes = {
+                @Index(name = "idx_bookings_guest_id", columnList = "guest_id"),
+                @Index(name = "idx_bookings_dates_status", columnList = "check_in_date, check_out_date, status"),
+                @Index(name = "idx_bookings_status", columnList = "status")
+        }
+)
 // Định nghĩa sẵn EntityGraph chuẩn JPA để tầng Repository gọi dùng ngay
 @NamedEntityGraph(name = "Booking.withItems", attributeNodes = @NamedAttributeNode("items"))
 public class Booking extends BaseEntity {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
-        @Column(name = "id", updatable = false, nullable = false)
-        @Setter(AccessLevel.NONE)
-        @ToString.Include
-        private UUID id; // Khóa chính - định danh duy nhất của đơn đặt phòng
+        @Column(name = "id")
+        private String bookingId; // Khóa chính - định danh duy nhất của đơn đặt phòng
 
-        @ToString.Include
+        public String getId() {
+            return this.bookingId;
+        }
+
+        public void setId(String id) {
+            this.bookingId = id;
+        }
+
         @Column(name = "booking_code", nullable = false, unique = true, length = 30)
         private String bookingCode; // Mã đơn đặt phòng - định danh duy nhất của đơn đặt phòng
 
-        @ToString.Include
         @Column(name = "guest_id", nullable = false)
-        private UUID guestId; // Khách hàng đặt phòng
+        private String guestId; // Khách hàng đặt phòng
 
-        @ToString.Include
         @Column(name = "check_in_date", nullable = false)
         private LocalDate checkInDate; // Ngày nhận phòng
 
-        @ToString.Include
         @Column(name = "check_out_date", nullable = false)
         private LocalDate checkOutDate; // Ngày trả phòng
 
-        @ToString.Include
         @Enumerated(EnumType.STRING)
         @Column(name = "status", nullable = false, length = 20)
         @Builder.Default

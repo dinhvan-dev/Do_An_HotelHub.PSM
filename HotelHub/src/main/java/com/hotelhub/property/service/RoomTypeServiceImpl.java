@@ -21,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -57,7 +56,7 @@ public class RoomTypeServiceImpl implements RoomTypeService {
     @Override
     @Transactional
     @CacheEvict(value = "room_types", allEntries = true)
-    public RoomTypeResponse updateRoomType(UUID id, RoomTypeUpdateRequest request) {
+    public RoomTypeResponse updateRoomType(String id, RoomTypeUpdateRequest request) {
         log.info("[RoomTypeService] Cập nhật loại phòng: id={}", id);
 
         RoomType roomType = findEntityById(id);
@@ -72,7 +71,7 @@ public class RoomTypeServiceImpl implements RoomTypeService {
     @Override
     @Transactional
     @CacheEvict(value = "room_types", allEntries = true)
-    public void deleteRoomType(UUID id) {
+    public void deleteRoomType(String id) {
         log.info("[RoomTypeService] Yêu cầu xóa loại phòng: id={}", id);
 
         RoomType roomType = findEntityById(id);
@@ -97,7 +96,7 @@ public class RoomTypeServiceImpl implements RoomTypeService {
 
     @Override
     @Cacheable(value = "room_types", key = "'id:' + #id")
-    public RoomTypeResponse getRoomTypeById(UUID id) {
+    public RoomTypeResponse getRoomTypeById(String id) {
         log.debug("[RoomTypeService] Cache miss - Lấy loại phòng theo id={}", id);
         RoomType roomType = roomTypeRepository.findByIdWithAmenities(id)
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));
@@ -139,7 +138,7 @@ public class RoomTypeServiceImpl implements RoomTypeService {
     // HELPER METHOD
     // =========================================================================
 
-    private RoomType findEntityById(UUID id) {
+    private RoomType findEntityById(String id) {
         return roomTypeRepository.findById(id)
                 .filter(rt -> !rt.isDeleted())
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));
