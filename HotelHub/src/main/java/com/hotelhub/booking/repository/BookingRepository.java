@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -41,28 +42,39 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
      */
     boolean existsByBookingCodeAndDeletedFalse(String bookingCode);
 
-    /**
-     * Tìm kiếm và phân trang đơn đặt phòng cho Lễ tân
-     */
+    boolean existsByGuestIdAndStatusInAndDeletedFalse(String guestId, List<BookingStatus> activeStatuses);
+
+    List<Booking> findAllByGuestIdAndDeletedFalseOrderByCreatedAtDesc(String guestId);
+
     @Query(
             value = """
-            SELECT b FROM Booking b
-            WHERE b.deleted = false
-              AND (:keyword IS NULL OR :keyword = '' 
-                   OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
-              AND (:status IS NULL OR b.status = :status)
-              AND (:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
-              AND (:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
-        """,
+    SELECT b FROM Booking b 
+    LEFT JOIN com.hotelhub.guest.domain.Guest g ON b.guestId = g.guestId
+    WHERE b.deleted = false
+    AND(:status IS NULL OR b.status = :status)
+    AND(:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
+    AND(:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
+    AND(
+    :keyword IS NULL OR :keyword = ''
+    OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%'))
+    OR LOWER(g.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+    OR g.phoneNumber LIKE CONCAT('%', :keyword, '%') 
+    )
+""",
             countQuery = """
-            SELECT COUNT(b) FROM Booking b
-            WHERE b.deleted = false
-              AND (:keyword IS NULL OR :keyword = '' 
-                   OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
-              AND (:status IS NULL OR b.status = :status)
-              AND (:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
-              AND (:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
-        """
+    SELECT COUNT(b.bookingId) FROM Booking b 
+    LEFT JOIN com.hotelhub.guest.domain.Guest g ON b.guestId = g.guestId
+    WHERE b.deleted = false
+    AND(:status IS NULL OR b.status = :status)
+    AND(:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
+    AND(:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
+    AND(
+    :keyword IS NULL OR :keyword = ''
+    OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%'))
+    OR LOWER(g.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+    OR g.phoneNumber LIKE CONCAT('%', :keyword, '%')
+    )
+"""
     )
     Page<Booking> searchBookings(
             @Param("keyword") String keyword,
@@ -71,4 +83,7 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
             @Param("checkInTo") LocalDate checkInTo,
             Pageable pageable
     );
+
+
+
 }

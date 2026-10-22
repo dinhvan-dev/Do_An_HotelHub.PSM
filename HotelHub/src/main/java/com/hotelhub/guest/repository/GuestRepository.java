@@ -28,6 +28,8 @@ public interface GuestRepository extends JpaRepository<Guest, String> {
 
     List<Guest> findAllByPhoneNumberAndDeletedFalse(String phoneNumber);
 
+    Optional<Guest> findByPhoneNumberAndDeletedFalse(String phoneNumber);
+
     /**
      * Tìm kiếm và phân trang khách hàng theo đa tiêu chí.
      * Cung cấp countQuery tường minh để tối ưu hóa hiệu năng phân trang trên PostgreSQL.

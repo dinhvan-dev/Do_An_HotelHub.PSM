@@ -4,7 +4,9 @@ import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.dto.request.RoomStatusUpdateRequest;
 import com.hotelhub.property.dto.request.room.RoomRequest;
+import com.hotelhub.property.dto.response.FloorPlanResponse;
 import com.hotelhub.property.dto.response.RoomResponse;
+import com.hotelhub.property.dto.response.RoomSummaryResponse;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
@@ -26,4 +28,11 @@ public interface RoomService {
     List<RoomResponse> getAvailableRoomsByRoomType(String roomTypeId);
 
     void deleteRoom(String id);
+
+    // 1. Lấy sơ đồ phòng theo tầng (có hỗ trợ các bộ lọc tùy chọn)
+    List<FloorPlanResponse> getFloorPlan(RoomStatus status, String roomTypeId, Integer floor);
+
+
+    // 2. Thống kê tổng quan trạng thái buồng phòng cho Dashboard
+    RoomSummaryResponse getRoomSummary();
 }

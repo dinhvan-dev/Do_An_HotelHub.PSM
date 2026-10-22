@@ -1,6 +1,7 @@
 package com.hotelhub.billing.controller;
 
 import com.hotelhub.billing.dto.request.AddChargeRequest;
+import com.hotelhub.billing.dto.request.DepositPaymentRequest;
 import com.hotelhub.billing.dto.request.PaymentCreateRequest;
 import com.hotelhub.billing.dto.response.BillSummaryResponse;
 import com.hotelhub.billing.dto.response.ChargeResponse;
@@ -47,5 +48,11 @@ public class BillingController {
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<BillSummaryResponse> getBillSummary(@PathVariable String bookingCode) {
         return ApiResponse.success(billingService.getBillSummary(bookingCode));
+    }
+
+    @PostMapping("/deposits")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<PaymentResponse> payDeposit(@Valid @RequestBody DepositPaymentRequest request) {
+        return ApiResponse.created("Thanh toán tiền cọc thành công", billingService.payDeposit(request));
     }
 }

@@ -1,6 +1,7 @@
 package com.hotelhub.booking.service;
 
 import com.hotelhub.billing.service.BillingService;
+import com.hotelhub.billing.service.BillingServiceImpl;
 import com.hotelhub.booking.config.BookingKafkaConfig;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
@@ -23,6 +24,7 @@ import com.hotelhub.guest.domain.GuestStatus;
 import com.hotelhub.guest.exception.GuestErrorCode;
 import com.hotelhub.guest.repository.GuestRepository;
 import com.hotelhub.guest.service.GuestService;
+import com.hotelhub.housekeeping.service.HousekeepingService;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
@@ -32,9 +34,12 @@ import com.hotelhub.property.repository.RoomTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.RedissonMultiLock;
+import org.redisson.api.RBlockingQueue;
+import org.redisson.api.RDelayedQueue;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
@@ -63,9 +68,10 @@ public class BookingServiceImpl implements BookingService {
     private final RoomRepository roomRepository;
     private final BookingMapper bookingMapper;
     private final BookingStateValidator stateValidator;
-    private final BillingService billingService;
+    private final BillingServiceImpl billingServiceImpl;
     private final RedissonClient redissonClient;
     private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final HousekeepingService housekeepingService;
 
     private static final List<BookingStatus> HOLD_STATUSES = List.of(
             BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN
@@ -182,8 +188,19 @@ public class BookingServiceImpl implements BookingService {
         booking.setTotalAmount(totalAmount);
         Booking savedBooking = bookingRepository.save(booking);
 
+        billingServiceImpl.initializeBookingBilling(savedBooking);
+
+        if (savedBooking.getStatus() == BookingStatus.PENDING)
+        {
+            RBlockingQueue<String> blockingQueue = redissonClient.getBlockingQueue("queue:booking:pending-expiration");
+            RDelayedQueue<String> delayedQueue = redissonClient.getDelayedQueue(blockingQueue);
+
+            delayedQueue.offer(savedBooking.getId(), 5, TimeUnit.MINUTES);
+            log.info("[BookingService] Đã kích hoạt giữ chỗ 5 phút cho đơn: {}", savedBooking.getBookingCode());
+        }
+
         // Khởi tạo hóa đơn ghi nhận Tiền phòng gốc và Tiền cọc (nếu có)
-        billingService.initializeBookingBilling(savedBooking);
+        billingServiceImpl.initializeBookingBilling(savedBooking);
 
         BookingCreatedEvent createdEvent = BookingCreatedEvent.builder()
                 .bookingId(savedBooking.getId())
@@ -291,7 +308,7 @@ public class BookingServiceImpl implements BookingService {
         }
 
         // Chốt chặn 2: Toàn bộ hóa đơn phải được tất toán đủ (balance <= 0)
-        if (!billingService.isBookingSettled(booking.getId())) {
+        if (!billingServiceImpl.isBookingSettled(booking.getId())) {
             log.warn("[BookingService] Đơn đặt phòng {} chưa thanh toán đủ số dư, từ chối Check-out!", booking.getBookingCode());
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
@@ -301,6 +318,8 @@ public class BookingServiceImpl implements BookingService {
                 roomRepository.findByIdAndDeletedFalse(item.getRoomId()).ifPresent(room -> {
                     room.setStatus(RoomStatus.VACANT_DIRTY);
                     roomRepository.save(room);
+                    // Tự động sinh Task dọn phòng trả (CHECKOUT_CLEAN) cho bộ phận Buồng phòng
+                    housekeepingService.autoCreateCheckoutTask(room.getId());
                 });
             }
         }
@@ -350,20 +369,21 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PageResponse<BookingResponse> searchBookings(BookingSearchCriteria criteria, Pageable pageable) {
-        String keyword = criteria != null ? criteria.getKeyword() : null;
-        BookingStatus status = criteria != null ? criteria.getStatus() : null;
-        LocalDate checkInFrom = criteria != null ? criteria.getCheckInDateFrom() : null;
-        LocalDate checkInTo = criteria != null ? criteria.getCheckInDateTo() : null;
-
+        String keyword = (criteria != null) ? criteria.getKeyword() : null;
+        BookingStatus status = (criteria != null) ? criteria.getStatus() : null;
+        LocalDate checkInFrom = (criteria != null) ? criteria.getCheckInDateFrom() : null;
+        LocalDate checkInTo = (criteria != null) ? criteria.getCheckInDateTo() : null;
+        // 1. Phân trang và tìm kiếm ở tầng Database
         Page<Booking> page = bookingRepository.searchBookings(keyword, status, checkInFrom, checkInTo, pageable);
+        // 2. Chuyển sang DTO danh sách
         List<BookingResponse> responses = page.getContent().stream()
                 .map(bookingMapper::toResponse)
                 .toList();
-
+        // 3. Batch-enrich thông tin Guest (1 query duy nhất cho toàn bộ trang 20 phần tử - Zero N+1)
         enrichGuestInfoForResponses(responses);
-
-        return PageResponse.from(new org.springframework.data.domain.PageImpl<>(responses, pageable, page.getTotalElements()));
+        return PageResponse.from(new PageImpl<>(responses, pageable, page.getTotalElements()));
     }
 
     @Override
@@ -391,9 +411,29 @@ public class BookingServiceImpl implements BookingService {
         return results;
     }
 
-    // =========================================================================
-    // HELPER METHODS
-    // =========================================================================
+    @Override
+    @Transactional
+    public BookingDetailResponse markNoShow(String bookingId, NoShowRequest request) {
+        log.info("[BookingService] Đánh dấu No-Show cho đơn ID: {}", bookingId);
+
+        Booking booking = findBookingWithItems(bookingId);
+
+        stateValidator.validateTransition(booking.getStatus(), BookingStatus.NO_SHOW);
+
+        booking.setStatus(BookingStatus.NO_SHOW);
+        String note = (request != null && request.getNote() != null)
+                ? request.getNote()
+                : "Khách không đến nhận phòng theo lịch hẹn (No-Show)";
+
+        booking.setSpecialRequests(booking.getSpecialRequests() != null
+                ? booking.getSpecialRequests() + " | [NO-SHOW NOTE]: " + note
+                : "[NO-SHOW NOTE]: " + note);
+
+        Booking updatedBooking = bookingRepository.save(booking);
+
+        log.info("[BookingService] Đơn {} đã chuyển sang NO_SHOW, giải phóng giữ chỗ thành công", booking.getBookingCode());
+        return enrichBookingDetail(updatedBooking);
+    }
 
     private Booking findBookingWithItems(String id) {
         return bookingRepository.findByIdWithItems(id)

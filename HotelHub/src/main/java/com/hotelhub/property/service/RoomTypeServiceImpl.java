@@ -32,10 +32,6 @@ public class RoomTypeServiceImpl implements RoomTypeService {
     private final RoomRepository roomRepository;
     private final PropertyMapper propertyMapper;
 
-    // =========================================================================
-    // WRITE OPERATIONS (CÓ THAY ĐỔI DỮ LIỆU)
-    // =========================================================================
-
     @Override
     @Transactional
     @CacheEvict(value = "room_types", allEntries = true)

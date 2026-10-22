@@ -38,10 +38,6 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
 
-    // =========================================================================
-    // 1. ĐĂNG NHẬP (LOGIN)
-    // =========================================================================
-
     @Override
     public AuthResponse login(LoginRequest request) {
         try {

@@ -1,14 +1,12 @@
 package com.hotelhub.booking.service;
 
+import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.dto.request.*;
 import com.hotelhub.common.response.PageResponse;
-import com.hotelhub.booking.dto.request.BookingCancelRequest;
-import com.hotelhub.booking.dto.request.BookingCreateRequest;
-import com.hotelhub.booking.dto.request.BookingSearchCriteria;
-import com.hotelhub.booking.dto.request.CheckInRequest;
-import com.hotelhub.booking.dto.request.CheckOutRequest;
 import com.hotelhub.booking.dto.response.BookingDetailResponse;
 import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.booking.dto.response.RoomAvailabilityResponse;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
@@ -55,4 +53,12 @@ public interface BookingService {
      * Tra cứu tình trạng phòng trống và giá theo khoảng ngày
      */
     List<RoomAvailabilityResponse> checkAvailability(LocalDate checkInDate, LocalDate checkOutDate);
+
+    /**
+     * Lễ tân đánh dấu khách không đến nhận phòng (No-Show).
+     * - Chuyển trạng thái CONFIRMED -> NO_SHOW
+     * - Tự động giải phóng giữ chỗ của hạng phòng
+     */
+    BookingDetailResponse markNoShow(String bookingId, NoShowRequest request);
+
 }

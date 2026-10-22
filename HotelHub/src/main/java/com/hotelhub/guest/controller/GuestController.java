@@ -106,4 +106,10 @@ public class GuestController {
         guestService.deleteGuest(id);
         return ApiResponse.ok("Xóa hồ sơ khách hàng thành công");
     }
+
+    @GetMapping("/lookup/phone")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<GuestResponse> lookupGuestByPhone(@RequestParam String phoneNumber) {
+        return ApiResponse.success(guestService.getGuestByPhone(phoneNumber));
+    }
 }

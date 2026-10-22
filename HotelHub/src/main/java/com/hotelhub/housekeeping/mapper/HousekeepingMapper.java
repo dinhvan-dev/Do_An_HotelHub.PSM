@@ -32,7 +32,10 @@ public interface HousekeepingMapper {
     // trường hiển thị
     @Mapping(target = "taskId", source = "task.taskId")
     @Mapping(target = "id", source = "task.taskId")
+    @Mapping(target = "roomId", source = "task.roomId")
     @Mapping(target = "notes", source = "task.notes")
+    @Mapping(target = "createdAt", source = "task.createdAt")
+    @Mapping(target = "updatedAt", source = "task.updatedAt")
     @Mapping(target = "roomNumber", source = "room.roomNumber")
     @Mapping(target = "floor", source = "room.floor")
     @Mapping(target = "roomTypeName", source = "room.roomType.name")

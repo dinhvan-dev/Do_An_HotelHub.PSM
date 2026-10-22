@@ -5,9 +5,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
-/**
- * DTO nhận dữ liệu yêu cầu đăng ký tài khoản người dùng mới.
- */
 @Getter
 @Setter
 @Builder

@@ -2,6 +2,7 @@ package com.hotelhub.property.repository;
 
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
+import com.hotelhub.property.domain.RoomType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -62,4 +63,26 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
     long countByDeletedFalse();
 
     long countByStatusAndDeletedFalse(RoomStatus status);
+
+    @EntityGraph(attributePaths = {"roomType"})
+    @Query("SELECT r FROM Room r " +
+            "WHERE (:status IS NULL OR r.status = :status) " +
+            "AND (:floor IS NULL OR r.floor = :floor) " +
+            "AND (:roomTypeId IS NULL OR r.roomType.roomTypeId = :roomTypeId) " +
+            "AND r.deleted = false AND r.active = true " +
+            "ORDER BY r.floor ASC, r.roomNumber ASC")
+    List<Room> findRoomsForFloorPlan(
+            @Param("status") RoomStatus status,
+            @Param("floor") Integer floor,
+            @Param("roomTypeId") String roomTypeId
+    );
+
+
+    /**
+     * Đếm số lượng phòng gom nhóm theo trạng thái chỉ trong 1 câu SQL duy nhất
+     */
+    @Query("SELECT r.status, COUNT(r) FROM Room r WHERE r.deleted = false AND r.active = true GROUP BY r.status")
+    List<Object[]> countRoomsGroupedByStatus();
+
+
 }

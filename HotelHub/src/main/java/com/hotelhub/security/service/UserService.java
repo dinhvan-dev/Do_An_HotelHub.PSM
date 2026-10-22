@@ -3,12 +3,13 @@ package com.hotelhub.security.service;
 import com.hotelhub.security.domain.Role;
 import com.hotelhub.security.domain.User;
 import com.hotelhub.security.domain.UserStatus;
+import com.hotelhub.security.dto.request.ChangePasswordRequest;
+import com.hotelhub.security.dto.request.CreateStaffRequest;
+import com.hotelhub.security.dto.request.UpdateProfileRequest;
 
 import java.util.List;
+import java.util.Set;
 
-/**
- * Service quản lý thông tin tài khoản người dùng và nhân sự Resort.
- */
 public interface UserService {
 
     /**
@@ -22,7 +23,8 @@ public interface UserService {
     User findByUsername(String username);
 
     /**
-     * Lấy danh sách nhân viên đang hoạt động theo Vai trò (VD: Lấy toàn bộ Lễ tân hoặc Buồng phòng)
+     * Lấy danh sách nhân viên đang hoạt động theo Vai trò (VD: Lấy toàn bộ Lễ tân
+     * hoặc Buồng phòng)
      */
     List<User> findActiveStaffByRole(Role role);
 
@@ -40,4 +42,13 @@ public interface UserService {
      * Kiểm tra người dùng có tồn tại theo ID hay không
      */
     boolean existsById(String id);
+
+    User updateProfile(String username, UpdateProfileRequest request);
+
+    User changePassword(String username, ChangePasswordRequest request);
+
+    User createStaff(CreateStaffRequest request, String currentUser);
+
+    User updateRoles(String username, Set<Role> newRoles);
+
 }

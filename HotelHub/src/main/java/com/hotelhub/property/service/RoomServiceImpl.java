@@ -7,7 +7,9 @@ import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.dto.request.RoomStatusUpdateRequest;
 import com.hotelhub.property.dto.request.room.RoomRequest;
+import com.hotelhub.property.dto.response.FloorPlanResponse;
 import com.hotelhub.property.dto.response.RoomResponse;
+import com.hotelhub.property.dto.response.RoomSummaryResponse;
 import com.hotelhub.property.exception.PropertyErrorCode;
 import com.hotelhub.property.mapper.PropertyMapper;
 import com.hotelhub.property.repository.RoomRepository;
@@ -20,6 +22,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -184,9 +189,84 @@ public class RoomServiceImpl implements RoomService {
         log.info("[RoomService] Đã xóa mềm phòng: {}", room.getRoomNumber());
     }
 
-    // =========================================================================
-    // HELPER METHODS NỘI BỘ
-    // =========================================================================
+    @Override
+    public List<FloorPlanResponse> getFloorPlan(RoomStatus status, String roomTypeId, Integer floor) {
+        log.info("[RoomService] Lấy sơ đồ phòng theo tầng: status={}, roomTypeId={}, floor={}", status, roomTypeId, floor);
+
+        // 1. Lấy danh sách các phòng thỏa mãn điều kiện từ Database
+        List<Room> rooms = roomRepository.findRoomsForFloorPlan(status, floor, roomTypeId);
+
+        // 2. Gom nhóm các phòng theo Tầng (Dùng TreeMap để các tầng luôn tự sắp xếp tăng dần: Tầng 1 -> 2 -> 3...)
+        Map<Integer, List<Room>> roomsByFloor = rooms.stream()
+                .collect(Collectors.groupingBy(
+                        Room::getFloor,
+                        TreeMap::new,
+                        Collectors.toList()
+                ));
+
+        // 3. Chuyển đổi từng tầng thành FloorPlanResponse
+        return roomsByFloor.entrySet().stream()
+                .map(entry -> {
+                    Integer floorNumber = entry.getKey();
+                    List<Room> roomList = entry.getValue();
+
+                    return new FloorPlanResponse(
+                            floorNumber,
+                            roomList.size(),                                     // Tổng số phòng của tầng
+                            propertyMapper.toRoomResponseList(roomList)          // Danh sách chi tiết phòng
+                    );
+                })
+                .toList();
+    }
+
+    @Override
+    public RoomSummaryResponse getRoomSummary() {
+        log.info("[RoomService] Bắt đầu tổng hợp thống kê trạng thái phòng");
+
+        // 1. Lấy kết quả đếm từ DB: mỗi dòng là một cặp [RoomStatus, Count]
+        List<Object[]> results = roomRepository.countRoomsGroupedByStatus();
+
+        long vacantClean = 0;
+        long occupied = 0;
+        long vacantDirty = 0;
+        long maintenance = 0;
+
+        // 2. Duyệt qua kết quả để bóc tách số lượng từng trạng thái
+        for (Object[] row : results) {
+            RoomStatus status = (RoomStatus) row[0];
+            long count = ((Number) row[1]).longValue();
+
+            switch (status) {
+                case VACANT_CLEAN -> vacantClean = count;
+                case OCCUPIED -> occupied = count;
+                case VACANT_DIRTY -> vacantDirty = count;
+                case MAINTENANCE -> maintenance = count;
+            }
+        }
+
+        // 3. Tính tổng số phòng
+        long totalRooms = vacantClean + occupied + vacantDirty + maintenance;
+
+        // 4. Tính tỷ lệ lấp đầy phòng (Occupancy Rate = (occupied / totalRooms) * 100)
+        // Làm tròn 1 chữ số thập phân (ví dụ: 65.5%) và xử lý tránh chia cho 0
+        double occupancyRate = 0.0;
+        if (totalRooms > 0) {
+            occupancyRate = Math.round(((double) occupied / totalRooms * 100) * 10.0) / 10.0;
+        }
+
+        log.info("[RoomService] Thống kê thành công: Total={}, Occupied={}, Clean={}, Dirty={}, Maint={}, OccupancyRate={}%",
+                totalRooms, occupied, vacantClean, vacantDirty, maintenance, occupancyRate);
+
+        // 5. Trả về DTO hoàn chỉnh
+        return new RoomSummaryResponse(
+                totalRooms,
+                vacantClean,
+                occupied,
+                vacantDirty,
+                maintenance,
+                occupancyRate
+        );
+    }
 
     private Room findEntityById(String id) {
         return roomRepository.findByIdAndDeletedFalse(id)

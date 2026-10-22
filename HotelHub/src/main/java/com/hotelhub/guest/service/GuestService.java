@@ -1,5 +1,7 @@
 package com.hotelhub.guest.service;
 
+import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.guest.domain.IdType;
 import com.hotelhub.guest.dto.request.GuestBlacklistRequest;
@@ -9,6 +11,8 @@ import com.hotelhub.guest.dto.request.GuestUpdateRequest;
 import com.hotelhub.guest.dto.response.GuestResponse;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+
+import java.util.List;
 
 @Service
 public interface GuestService {
@@ -57,4 +61,9 @@ public interface GuestService {
      * Tích lũy số đêm/lượt lưu trú cho khách hàng và tự động nâng hạng VIP (được gọi khi Check-out)
      */
     void incrementTotalStays(String id);
+
+    GuestResponse getGuestByPhone(String phoneNumber);
+
+    List<BookingResponse> getBookingsByGuestId(String guestId);
+
 }

@@ -1,8 +1,11 @@
 package com.hotelhub.billing.dto.response;
 
+import com.hotelhub.billing.enums.PaymentStatus;
+import com.hotelhub.booking.domain.BookingStatus;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 @Getter
@@ -11,15 +14,25 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 public class BillSummaryResponse {
+    // 1. Thông tin Đơn & Trạng thái
     private String bookingCode;
+    private BookingStatus bookingStatus;
+    // 2. Thông tin Khách hàng (MỚI)
     private String guestName;
-    private String roomNumber;
-    private String roomTypeName;
-    private List<ChargeResponse> charges; // Chứa tiền phòng, minibar, giặt là...
-    private List<PaymentResponse> payments; // Chứa tiền cọc, tiền trả thêm...
-    private BigDecimal totalCharges; // Tổng tiền các khoản phí cộng lại
-    private BigDecimal totalPaid;    // Tổng tiền khách đã trả cộng lại
-    private BigDecimal balance;      // Số dư còn thiếu = totalCharges - totalPaid
-    private boolean settled;         // Đã thanh toán hết chưa? (true nếu balance <= 0)
+    private String guestPhone;
+    private String guestEmail;
+    // 3. Thông tin Phòng & Lưu trú (MỚI)
+    private String roomNumber;       // VD: "301" hoặc "301, 302" hoặc "Chưa nhận phòng"
+    private String roomTypeName;     // VD: "Deluxe King"
+    private LocalDate checkInDate;
+    private LocalDate checkOutDate;
+    private Integer totalNights;
+    // 4. Bảng kê Tài chính
+    private List<ChargeResponse> charges;
+    private List<PaymentResponse> payments;
+    private BigDecimal totalCharges;
+    private BigDecimal totalPaid;
+    private BigDecimal balance;
+    private boolean settled;        // Đã thanh toán hết chưa? (true nếu balance <= 0)
 
 }

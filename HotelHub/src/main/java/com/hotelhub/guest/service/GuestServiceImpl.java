@@ -1,5 +1,10 @@
 package com.hotelhub.guest.service;
 
+import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.domain.BookingStatus;
+import com.hotelhub.booking.dto.response.BookingResponse;
+import com.hotelhub.booking.mapper.BookingMapper;
+import com.hotelhub.booking.repository.BookingRepository;
 import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.guest.domain.Guest;
@@ -22,6 +27,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -30,9 +37,11 @@ public class GuestServiceImpl implements GuestService {
 
     private final GuestRepository guestRepository;
     private final GuestMapper guestMapper;
+    private final BookingRepository bookingRepository;
 
     // Ngưỡng số đêm lưu trú để tự động nâng hạng VIP (VD: 10 lần ở)
     private static final int VIP_THRESHOLD_STAYS = 10;
+    private final BookingMapper bookingMapper;
 
     // =========================================================================
     // 1. TẠO MỚI HỒ SƠ KHÁCH HÀNG
@@ -189,6 +198,40 @@ public class GuestServiceImpl implements GuestService {
         guestRepository.save(guest);
     }
 
+    @Override
+    public GuestResponse getGuestByPhone(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.isBlank())
+        {
+            throw new BusinessException(GuestErrorCode.GUEST_NOT_FOUND);
+        }
+        return guestRepository.findByPhoneNumberAndDeletedFalse(phoneNumber.trim())
+                .map(guestMapper::toResponse)
+                .orElseThrow(() -> new BusinessException(GuestErrorCode.GUEST_NOT_FOUND));
+    }
+
+    @Override
+    public List<BookingResponse> getBookingsByGuestId(String guestId) {
+        log.info("[GuestService] Lấy lịch sử đặt phòng cho khách hàng ID: {}", guestId);
+
+        // 1. Kiểm tra xem khách hàng có tồn tại không và lấy thông tin khách
+        Guest guest = findEntityById(guestId);
+
+        // 2. Lấy danh sách booking của khách từ DB
+        List<Booking> bookings = bookingRepository.findAllByGuestIdAndDeletedFalseOrderByCreatedAtDesc(guestId);
+
+        // 3. Map sang List DTO
+        List<BookingResponse> responses = bookingMapper.toResponseList(bookings);
+
+        // 4. Gán trực tiếp Tên và SĐT của khách vào từng đơn đặt phòng (gọn gàng, không cần hàm phụ)
+        responses.forEach(resp -> {
+            resp.setGuestName(guest.getFullName());
+            resp.setGuestPhone(guest.getPhoneNumber());
+        });
+
+        return responses;
+    }
+
+
     // =========================================================================
     // 6. XÓA MỀM HỒ SƠ
     // =========================================================================
@@ -199,6 +242,18 @@ public class GuestServiceImpl implements GuestService {
         log.info("[GuestService] Yêu cầu xóa hồ sơ khách hàng ID: {}", id);
 
         Guest guest = findEntityById(id);
+        // 1. Danh sách các trạng thái booking đang hoạt động hoặc sắp tới
+        List<BookingStatus> activeStatuses = List.of(
+                BookingStatus.PENDING,
+                BookingStatus.CONFIRMED,
+                BookingStatus.CHECKED_IN
+        );
+
+        // 2. Chặn xóa nếu khách đang có đơn phòng hoạt động (Kích hoạt mã lỗi 3005)
+        if (bookingRepository.existsByGuestIdAndStatusInAndDeletedFalse(id, activeStatuses)) {
+            log.warn("[GuestService] Từ chối xóa khách hàng ID: {} vì đang có đơn đặt phòng hoạt động!", id);
+            throw new BusinessException(GuestErrorCode.CANNOT_DELETE_GUEST_WITH_ACTIVE_BOOKING);
+        }
         guest.setDeleted(true);
         guestRepository.save(guest);
 

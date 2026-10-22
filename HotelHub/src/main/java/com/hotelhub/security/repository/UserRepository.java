@@ -22,6 +22,9 @@ public interface UserRepository extends JpaRepository<User, String> {
      */
     Optional<User> findByUsername(String username);
 
+    @Query("SELECT u FROM User  u WHERE u.username = :username AND u.deleted = false")
+    Optional<User> findByUsernameAndDeletedFalse(@Param("username")String username);
+
     /**
      * Tìm người dùng theo email chính xác
      */

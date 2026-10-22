@@ -18,7 +18,9 @@ public enum SecurityErrorCode implements ErrorCode {
     TOKEN_EXPIRED(1106, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại", HttpStatus.UNAUTHORIZED),
     INVALID_TOKEN(1107, "Token xác thực không hợp lệ hoặc đã bị chỉnh sửa", HttpStatus.UNAUTHORIZED),
     ACCOUNT_LOCKED(1108, "Tài khoản của bạn đã bị khóa", HttpStatus.FORBIDDEN),
-    ACCOUNT_DISABLED(1109, "Tài khoản đã bị vô hiệu hóa hoặc không còn hoạt động", HttpStatus.FORBIDDEN);
+    ACCOUNT_DISABLED(1109, "Tài khoản đã bị vô hiệu hóa hoặc không còn hoạt động", HttpStatus.FORBIDDEN),
+    PHONE_NUMBER_ALREADY_EXISTS(1110, "Số điện thoại đã được đăng ký bởi tài khoản khác", HttpStatus.CONFLICT),
+    ;
 
     private final int code;
     private final String message;
