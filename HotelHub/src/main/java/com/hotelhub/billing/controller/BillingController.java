@@ -1,18 +1,17 @@
 package com.hotelhub.billing.controller;
 
-import com.hotelhub.billing.dto.request.AddChargeRequest;
-import com.hotelhub.billing.dto.request.DepositPaymentRequest;
-import com.hotelhub.billing.dto.request.PaymentCreateRequest;
-import com.hotelhub.billing.dto.response.BillSummaryResponse;
-import com.hotelhub.billing.dto.response.ChargeResponse;
-import com.hotelhub.billing.dto.response.PaymentResponse;
+import com.hotelhub.billing.dto.request.*;
+import com.hotelhub.billing.dto.response.*;
 import com.hotelhub.billing.service.BillingService;
 import com.hotelhub.common.response.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/billing")
@@ -54,5 +53,43 @@ public class BillingController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<PaymentResponse> payDeposit(@Valid @RequestBody DepositPaymentRequest request) {
         return ApiResponse.created("Thanh toán tiền cọc thành công", billingService.payDeposit(request));
+    }
+
+    /**
+     * Hoàn tiền cọc khi khách hủy phòng hợp lệ
+     */
+    @PostMapping("/refunds")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    public ApiResponse<PaymentResponse> processRefund(@Valid @RequestBody RefundRequest request) {
+        return ApiResponse.created("Xử lý hoàn tiền cọc thành công", billingService.processRefund(request));
+    }
+
+    /**
+     * Tạo liên kết thanh toán VNPAY (cho phép chọn Cọc hoặc Trả đủ)
+     */
+    @PostMapping("/vnpay/create-payment-url")
+    public ApiResponse<VnPayPaymentUrlResponse> createVnPayPaymentUrl(
+            @Valid @RequestBody VnPayPaymentUrlRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ApiResponse.success("Tạo liên kết thanh toán thành công",
+                billingService.createVnPayPaymentUrl(request, httpRequest));
+    }
+
+    /**
+     * Webhook IPN: VNPAY gọi ngầm Server-to-Server để cập nhật trạng thái đơn
+     */
+    @GetMapping("/vnpay-ipn")
+    public VnPayIpnResponse handleVnPayIpn(@RequestParam Map<String, String> vnpParams) {
+        return billingService.processVnPayIpn(vnpParams);
+    }
+
+    /**
+     * Return URL: Điều hướng trình duyệt của khách hàng quay về sau khi thanh toán
+     */
+    @GetMapping("/vnpay-return")
+    public ApiResponse<VnPayCallbackResponse> handleVnPayReturn(@RequestParam Map<String, String> vnpParams) {
+        return ApiResponse.success(billingService.processVnPayReturn(vnpParams));
     }
 }

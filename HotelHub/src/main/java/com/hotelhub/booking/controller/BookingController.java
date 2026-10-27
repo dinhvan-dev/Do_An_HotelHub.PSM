@@ -30,9 +30,6 @@ public class BookingController {
 
     private final BookingService bookingService;
 
-    // =========================================================================
-    // 1. TÌM KIẾM, TRA CỨU & KIỂM TRA PHÒNG TRỐNG
-    // =========================================================================
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
@@ -109,5 +106,18 @@ public class BookingController {
             @Valid @RequestBody BookingCancelRequest request
     ) {
         return ApiResponse.success("Hủy đơn đặt phòng thành công", bookingService.cancelBooking(id, request));
+    }
+
+    /**
+     * Đánh dấu khách không đến nhận phòng (No-Show) và giải phóng phòng giữ chỗ
+     */
+    @PostMapping("/{id}/no-show")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<BookingDetailResponse> markNoShow(
+            @PathVariable String id,
+            @Valid @RequestBody NoShowRequest request
+    ) {
+        return ApiResponse.success("Đã ghi nhận khách không đến nhận phòng (No-Show)",
+                bookingService.markNoShow(id, request));
     }
 }

@@ -1,5 +1,6 @@
 package com.hotelhub.guest.controller;
 
+import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.common.response.ApiResponse;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.guest.domain.IdType;
@@ -18,6 +19,8 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/guests")
@@ -111,5 +114,14 @@ public class GuestController {
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<GuestResponse> lookupGuestByPhone(@RequestParam String phoneNumber) {
         return ApiResponse.success(guestService.getGuestByPhone(phoneNumber));
+    }
+
+    /**
+     * Lấy toàn bộ lịch sử các lần đặt phòng của khách hàng
+     */
+    @GetMapping("/{id}/bookings")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<List<BookingResponse>> getBookingsByGuestId(@PathVariable String id) {
+        return ApiResponse.success(guestService.getBookingsByGuestId(id));
     }
 }

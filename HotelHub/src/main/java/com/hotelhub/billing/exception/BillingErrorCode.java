@@ -17,7 +17,9 @@ public enum BillingErrorCode implements ErrorCode {
     PAYMENT_AMOUNT_INVALID(5005, "Số tiền thanh toán phải lớn hơn 0", HttpStatus.BAD_REQUEST),
     PAYMENT_CODE_ALREADY_EXISTS(5006, "Mã giao dịch thanh toán đã tồn tại trong hệ thống", HttpStatus.CONFLICT),
     BILL_ALREADY_SETTLED(5007, "Hóa đơn đã được tất toán xong, không còn số dư cần thanh toán", HttpStatus.BAD_REQUEST),
-    CANNOT_ADD_CHARGE_TO_SETTLED_BOOKING(5008, "Hóa đơn đã được thanh toán hoàn tất. Tất cả phụ phí phải được ghi nhận trước khi thanh toán", HttpStatus.BAD_REQUEST);
+    CANNOT_ADD_CHARGE_TO_SETTLED_BOOKING(5008, "Hóa đơn đã được thanh toán hoàn tất. Tất cả phụ phí phải được ghi nhận trước khi thanh toán", HttpStatus.BAD_REQUEST),
+    INVALID_CHARGE_AMOUNT(5009,"Đơn đặt phòng không ở trạng thái chờ thanh toán!", HttpStatus.BAD_REQUEST),
+    INVALID_PAYMENT_METHOD(5010,"Loại thanh toán không được hỗ trợ qua VNPAY!", HttpStatus.UNAUTHORIZED);
 
     private final int code;
     private final String message;

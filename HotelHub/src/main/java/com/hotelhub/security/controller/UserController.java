@@ -122,4 +122,14 @@ public class UserController {
         userService.changeUserStatus(username, status);
         return ResponseEntity.ok(ApiResponse.ok("Cập nhật trạng thái tài khoản thành công"));
     }
+
+    /**
+     * Xóa mềm tài khoản nhân viên (Chỉ Quản trị viên tối cao)
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable String id) {
+        userService.deleteUser(id);
+        return ResponseEntity.ok(ApiResponse.ok("Xóa tài khoản nhân viên thành công"));
+    }
 }

@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: 8081
   servlet:
     context-path: /hotelhub
 
@@ -75,3 +75,15 @@ app:
     email: ${ADMIN_EMAIL:admin@hotelhub.com}
   upload:
     room-image-dir: uploads/rooms
+
+# ===================================================================
+# CẤU HÌNH CỔNG THANH TOÁN VNPAY (MÔI TRƯỜNG SANDBOX TEST)
+# ===================================================================
+vnpay:
+  tmn-code: ${VNPAY_TMN_CODE:}                            # Mã định danh Merchant test VNPAY
+  hash-secret: ${VNPAY_HASH_SECRET:} # Khóa bí mật tạo chữ ký HMAC-SHA512
+  payment-url: ${VNPAY_PAYMENT_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html} # Cổng thanh toán Sandbox
+  return-url: ${VNPAY_RETURN_URL:https://explicit-ninetieth-iron.ngrok-free.dev/api/payments/vnpay/return}      # Frontend nhận kết quả
+  version: "2.1.0"
+  command: "pay"
+  order-type: "other"                                            # Loại hàng hóa dịch vụ: Lưu trú / Khách sạn

@@ -1,16 +1,13 @@
 package com.hotelhub.billing.service;
 
-import com.hotelhub.billing.dto.request.AddChargeRequest;
-import com.hotelhub.billing.dto.request.DepositPaymentRequest;
-import com.hotelhub.billing.dto.request.PaymentCreateRequest;
-import com.hotelhub.billing.dto.request.RefundRequest;
-import com.hotelhub.billing.dto.response.BillSummaryResponse;
-import com.hotelhub.billing.dto.response.ChargeResponse;
-import com.hotelhub.billing.dto.response.PaymentResponse;
+import com.hotelhub.billing.dto.request.*;
+import com.hotelhub.billing.dto.response.*;
 
 import com.hotelhub.booking.domain.Booking;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 public interface BillingService {
 
@@ -39,4 +36,13 @@ public interface BillingService {
 
     // 5. Hoàn tiền cọc khi khách hủy phòng
     PaymentResponse processRefund(RefundRequest request);
+
+    // 6. Tạo đường dẫn thanh toán qua cổng VNPAY (Online Booking)
+    VnPayPaymentUrlResponse createVnPayPaymentUrl(VnPayPaymentUrlRequest request, HttpServletRequest httpRequest);
+
+    // 7. Tiếp nhận Webhook IPN từ server VNPAY (Server-to-Server)
+    VnPayIpnResponse processVnPayIpn(Map<String, String> vnpParams);
+
+    // 8. Xử lý Return URL khi người dùng redirect về từ VNPAY (Client Redirect)
+    VnPayCallbackResponse processVnPayReturn(Map<String, String> vnpParams);
 }
