@@ -44,7 +44,7 @@ public class AuthServiceImpl implements AuthService {
             // Spring Security tự động gọi CustomUserDetailsService và so sánh BCrypt mật khẩu
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
-                            request.getUsernameOrEmail(),
+                            request.getUsername(),
                             request.getPassword()
                     )
             );

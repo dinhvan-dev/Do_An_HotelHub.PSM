@@ -76,6 +76,7 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/room-types/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/bookings/availability").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/billing/vnpay-ipn", "/api/v1/billing/vnpay-return").permitAll()
                         .anyRequest().authenticated()
                 )
 
@@ -124,7 +125,7 @@ public class SecurityConfig {
         // Cho phép các port phát triển phổ biến của Frontend
         configuration.setAllowedOrigins(List.of("http://localhost:3000", "http://localhost:5173", "http://localhost:4200"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
-        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Accept", "x-requested-with"));
+        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Accept", "x-requested-with", "Idempotency-Key"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

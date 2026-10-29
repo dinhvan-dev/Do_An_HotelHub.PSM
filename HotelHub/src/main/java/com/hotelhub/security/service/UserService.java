@@ -11,6 +11,10 @@ import java.util.List;
 import java.util.Set;
 
 public interface UserService {
+    org.springframework.data.domain.Page<com.hotelhub.security.domain.User> searchStaff(
+            com.hotelhub.security.domain.Role role,
+            com.hotelhub.security.domain.UserStatus status,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Tìm người dùng theo ID (trả về Entity để các module khác liên kết trực tiếp)

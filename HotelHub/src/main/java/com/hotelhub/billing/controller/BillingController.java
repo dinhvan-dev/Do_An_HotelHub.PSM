@@ -35,7 +35,7 @@ public class BillingController {
      */
     @PostMapping("/payments")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'ACCOUNTANT')")
     public ApiResponse<PaymentResponse> processPayment(@Valid @RequestBody PaymentCreateRequest request) {
         return ApiResponse.created("Ghi nhận thanh toán thành công", billingService.processPayment(request));
     }
@@ -44,7 +44,7 @@ public class BillingController {
      * Lấy bảng kê hóa đơn chi tiết theo mã đặt phòng
      */
     @GetMapping("/bills/{bookingCode}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'ACCOUNTANT')")
     public ApiResponse<BillSummaryResponse> getBillSummary(@PathVariable String bookingCode) {
         return ApiResponse.success(billingService.getBillSummary(bookingCode));
     }

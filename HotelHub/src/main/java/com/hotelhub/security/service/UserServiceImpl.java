@@ -24,6 +24,13 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
+    @Override
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<User> searchStaff(
+            Role role, UserStatus status, org.springframework.data.domain.Pageable pageable) {
+        return userRepository.searchStaff(java.util.Set.of(Role.ADMIN, Role.MANAGER,
+                Role.RECEPTIONIST, Role.HOUSEKEEPER, Role.ACCOUNTANT), role, status, pageable);
+    }
 
 
     private final UserRepository userRepository;

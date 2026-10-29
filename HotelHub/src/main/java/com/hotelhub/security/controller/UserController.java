@@ -25,6 +25,16 @@ import java.util.List;
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
 public class UserController {
+    @GetMapping("/staff/all")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<com.hotelhub.common.response.PageResponse<UserResponse>> searchStaff(
+            @RequestParam(required = false) Role role,
+            @RequestParam(required = false) UserStatus status,
+            @org.springframework.data.web.PageableDefault(size = 50, sort = "username")
+            org.springframework.data.domain.Pageable pageable) {
+        return ApiResponse.success(com.hotelhub.common.response.PageResponse.from(
+                userService.searchStaff(role, status, pageable), userMapper::toResponse));
+    }
 
     private final UserService userService;
     private final UserMapper userMapper;
@@ -109,6 +119,16 @@ public class UserController {
             @Valid @RequestBody UpdateUserRoleRequest request) {
         User updatedUser = userService.updateRoles(username, request.getRoles());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật quyền hạn thành công", userMapper.toResponse(updatedUser)));
+    }
+
+    /** Cập nhật thông tin liên hệ của nhân viên; các thay đổi về vai trò vẫn là một thao tác riêng biệt. */
+    @PutMapping("/{username}/profile")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<UserResponse>> updateStaffProfile(
+            @PathVariable String username,
+            @Valid @RequestBody UpdateProfileRequest request) {
+        User updatedUser = userService.updateProfile(username, request);
+        return ResponseEntity.ok(ApiResponse.success(userMapper.toResponse(updatedUser)));
     }
 
     /**

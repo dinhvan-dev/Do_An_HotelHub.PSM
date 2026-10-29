@@ -1,0 +1,651 @@
+{
+	"info": {
+		"_postman_id": "hotelhub-pms-api-collection-2026",
+		"name": "HotelHub PMS - API Collection for Testing",
+		"description": "Collection test đầy đủ toàn bộ endpoint hệ thống HotelHub PMS bao gồm Auth, User, Property, Booking, Guest, Housekeeping, Billing & VNPay.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8081/hotelhub",
+			"type": "string"
+		},
+		{
+			"key": "token",
+			"value": "",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "1. Authentication & Users",
+			"item": [
+				{
+					"name": "1.1 Login (Admin)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.data && jsonData.data.accessToken) {",
+									"    pm.collectionVariables.set('token', jsonData.data.accessToken);",
+									"    console.log('Saved token successfully');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin123@\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/auth/login",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "auth", "login"]
+						}
+					}
+				},
+				{
+					"name": "1.2 Register Guest",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"guest_test\",\n  \"password\": \"Password123@\",\n  \"fullName\": \"Nguyễn Văn Khách\",\n  \"email\": \"guest_test@gmail.com\",\n  \"phoneNumber\": \"0987654321\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/auth/register",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "auth", "register"]
+						}
+					}
+				},
+				{
+					"name": "1.3 Get My Profile",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/users/me",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "users", "me"]
+						}
+					}
+				},
+				{
+					"name": "1.4 Create Staff Account",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"receptionist01\",\n  \"password\": \"StaffPass123@\",\n  \"fullName\": \"Trần Thị Lễ Tân\",\n  \"email\": \"reception01@hotelhub.com\",\n  \"phoneNumber\": \"0901234567\",\n  \"role\": \"RECEPTIONIST\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/users/staff",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "users", "staff"]
+						}
+					}
+				},
+				{
+					"name": "1.5 List Staff By Role",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/users/staff?role=RECEPTIONIST",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "users", "staff"],
+							"query": [
+								{
+									"key": "role",
+									"value": "RECEPTIONIST"
+								}
+							]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "2. Room Types",
+			"item": [
+				{
+					"name": "2.1 Get Active Room Types",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/room-types",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "room-types"]
+						}
+					}
+				},
+				{
+					"name": "2.2 Filter Room Types",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/room-types/filter?adults=2&children=0&minPrice=500000&maxPrice=3000000",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "room-types", "filter"],
+							"query": [
+								{ "key": "adults", "value": "2" },
+								{ "key": "children", "value": "0" },
+								{ "key": "minPrice", "value": "500000" },
+								{ "key": "maxPrice", "value": "3000000" }
+							]
+						}
+					}
+				},
+				{
+					"name": "2.3 Create Room Type",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Phòng Deluxe Giường Đôi Hướng Biển\",\n  \"code\": \"DELUXE-OCEAN\",\n  \"description\": \"Phòng hạng sang có ban công ngắm nhìn trực diện biển\",\n  \"basePrice\": 1500000.00,\n  \"maxOccupancy\": 2,\n  \"extraAdultsAllowed\": 1,\n  \"extraChildrenAllowed\": 2,\n  \"sizeM2\": 42.0,\n  \"coverImageUrl\": \"https://images.unsplash.com/photo-1590490360182-c33d57733427\",\n  \"active\": true,\n  \"amenities\": [\"WIFI\", \"BATHTUB\", \"MINIBAR\", \"BALCONY\"]\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/room-types",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "room-types"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "3. Rooms (Physical)",
+			"item": [
+				{
+					"name": "3.1 Room Summary (Dashboard)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/rooms/summary",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "rooms", "summary"]
+						}
+					}
+				},
+				{
+					"name": "3.2 Floor Plan Matrix",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/rooms/floor-plan",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "rooms", "floor-plan"]
+						}
+					}
+				},
+				{
+					"name": "3.3 Create Room",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"roomNumber\": \"201\",\n  \"floor\": 2,\n  \"roomTypeId\": \"<thay_the_roomTypeId_vao_day>\",\n  \"note\": \"Phòng view đẹp tầng 2\",\n  \"active\": true\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/rooms",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "rooms"]
+						}
+					}
+				},
+				{
+					"name": "3.4 Get Available Rooms by RoomType",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/rooms/available?roomTypeId=<thay_the_roomTypeId>",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "rooms", "available"],
+							"query": [
+								{ "key": "roomTypeId", "value": "<thay_the_roomTypeId>" }
+							]
+						}
+					}
+				},
+				{
+					"name": "3.5 Update Room Status",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"status\": \"VACANT_CLEAN\",\n  \"note\": \"Đã dọn sạch và sẵn sàng đón khách\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/rooms/<roomId>/status",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "rooms", "<roomId>", "status"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "4. Guests",
+			"item": [
+				{
+					"name": "4.1 Create Guest",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"fullName\": \"Trần Quốc Tuấn\",\n  \"phoneNumber\": \"0912345678\",\n  \"email\": \"tuan.tran@example.com\",\n  \"gender\": \"MALE\",\n  \"idType\": \"CCCD\",\n  \"idNumber\": \"079092001122\",\n  \"idIssueDate\": \"2021-05-10\",\n  \"dateOfBirth\": \"1990-10-15\",\n  \"nationality\": \"Việt Nam\",\n  \"address\": \"789 Nguyễn Huệ, Quận 1, TP.HCM\",\n  \"preferences\": \"Phòng không hút thuốc\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/guests",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "guests"]
+						}
+					}
+				},
+				{
+					"name": "4.2 Lookup Guest by ID (CCCD)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/guests/lookup?idType=CCCD&idNumber=079092001122",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "guests", "lookup"],
+							"query": [
+								{ "key": "idType", "value": "CCCD" },
+								{ "key": "idNumber", "value": "079092001122" }
+							]
+						}
+					}
+				},
+				{
+					"name": "4.3 Search Guests",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/guests?page=0&size=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "guests"],
+							"query": [
+								{ "key": "page", "value": "0" },
+								{ "key": "size", "value": "20" }
+							]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "5. Bookings",
+			"item": [
+				{
+					"name": "5.1 Check Room Availability",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/bookings/availability?checkInDate=2026-11-01&checkOutDate=2026-11-03",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "bookings", "availability"],
+							"query": [
+								{ "key": "checkInDate", "value": "2026-11-01" },
+								{ "key": "checkOutDate", "value": "2026-11-03" }
+							]
+						}
+					}
+				},
+				{
+					"name": "5.2 Create Booking",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"guestId\": \"<thay_the_guestId>\",\n  \"checkInDate\": \"2026-11-01\",\n  \"checkOutDate\": \"2026-11-03\",\n  \"sourceType\": \"DIRECT\",\n  \"depositAmount\": 500000.00,\n  \"specialRequests\": \"Yêu cầu tầng cao, yên tĩnh\",\n  \"items\": [\n    {\n      \"roomTypeId\": \"<thay_the_roomTypeId>\",\n      \"adults\": 2,\n      \"children\": 0\n    }\n  ]\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/bookings",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "bookings"]
+						}
+					}
+				},
+				{
+					"name": "5.3 Check-in",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"roomAssignments\": [\n    {\n      \"bookingItemId\": \"<bookingItemId_lay_tu_chi_tiet_don>\",\n      \"roomId\": \"<roomId_phong_201>\"\n    }\n  ],\n  \"note\": \"Đã nhận phòng thành công\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/bookings/<bookingId>/check-in",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "bookings", "<bookingId>", "check-in"]
+						}
+					}
+				},
+				{
+					"name": "5.4 Check-out",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"damageSurcharge\": 0.00,\n  \"note\": \"Khách trả phòng đúng giờ, không hỏng đồ\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/bookings/<bookingId>/check-out",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "bookings", "<bookingId>", "check-out"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "6. Housekeeping",
+			"item": [
+				{
+					"name": "6.1 Housekeeping Summary",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/housekeeping/summary",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "housekeeping", "summary"]
+						}
+					}
+				},
+				{
+					"name": "6.2 Create Cleaning Task",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"roomId\": \"<roomId>\",\n  \"taskType\": \"CHECKOUT_CLEAN\",\n  \"taskPriority\": \"HIGH\",\n  \"notes\": \"Khách vừa trả phòng, dọn đón khách tiếp theo\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/housekeeping/tasks",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "housekeeping", "tasks"]
+						}
+					}
+				},
+				{
+					"name": "6.3 Complete Cleaning Task",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"notes\": \"Đã dọn dẹp và thay mới toàn bộ đồ dùng trong phòng\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/housekeeping/tasks/<taskId>/complete",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "housekeeping", "tasks", "<taskId>", "complete"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "7. Billing & Payments",
+			"item": [
+				{
+					"name": "7.1 Add Charge (Minibar / Dịch vụ)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"bookingCode\": \"<bookingCode>\",\n  \"chargeType\": \"MINIBAR\",\n  \"description\": \"2 Lon Bia Tiger\",\n  \"unitPrice\": 35000.00,\n  \"quantity\": 2\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/billing/charges",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "billing", "charges"]
+						}
+					}
+				},
+				{
+					"name": "7.2 Get Bill Summary",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/billing/bills/<bookingCode>",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "billing", "bills", "<bookingCode>"]
+						}
+					}
+				},
+				{
+					"name": "7.3 Pay Settlement (Thanh toán tất toán)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"bookingCode\": \"<bookingCode>\",\n  \"amount\": 3070000.00,\n  \"paymentMethod\": \"CASH\",\n  \"paymentType\": \"FINAL_SETTLEMENT\",\n  \"note\": \"Khách thanh toán tiền mặt lúc check-out\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/billing/payments",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "billing", "payments"]
+						}
+					}
+				},
+				{
+					"name": "7.4 VNPay Create Payment URL",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"bookingCode\": \"<bookingCode>\",\n  \"paymentType\": \"DEPOSIT\",\n  \"bankCode\": \"NCB\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/billing/vnpay/create-payment-url",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "billing", "vnpay", "create-payment-url"]
+						}
+					}
+				}
+			]
+		}
+	]
+}

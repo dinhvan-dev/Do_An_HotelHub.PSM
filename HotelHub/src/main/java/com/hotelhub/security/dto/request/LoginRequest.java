@@ -14,7 +14,7 @@ import lombok.*;
 public class LoginRequest {
 
     @NotBlank(message = "Tên đăng nhập hoặc email không được để trống")
-    private String usernameOrEmail;
+    private String username;
 
     @NotBlank(message = "Mật khẩu không được để trống")
     private String password;

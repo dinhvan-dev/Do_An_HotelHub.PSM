@@ -16,6 +16,13 @@ import java.util.Optional;
  */
 @Repository
 public interface UserRepository extends JpaRepository<User, String> {
+    @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE u.deleted = false " +
+            "AND r IN :staffRoles AND (:role IS NULL OR :role MEMBER OF u.roles) " +
+            "AND (:status IS NULL OR u.status = :status)")
+    org.springframework.data.domain.Page<User> searchStaff(
+            @Param("staffRoles") java.util.Set<Role> staffRoles,
+            @Param("role") Role role, @Param("status") UserStatus status,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Tìm người dùng theo username chính xác
