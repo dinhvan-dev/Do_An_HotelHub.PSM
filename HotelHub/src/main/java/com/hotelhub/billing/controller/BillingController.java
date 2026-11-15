@@ -49,8 +49,12 @@ public class BillingController {
         return ApiResponse.success(billingService.getBillSummary(bookingCode));
     }
 
+    /**
+     * Thu tiền cọc trực tiếp tại quầy lễ tân (Tiền mặt, Chuyển khoản, Thẻ POS)
+     */
     @PostMapping("/deposits")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')") // <-- THÊM CHỐT CHẶN PHÂN QUYỀN
     public ApiResponse<PaymentResponse> payDeposit(@Valid @RequestBody DepositPaymentRequest request) {
         return ApiResponse.created("Thanh toán tiền cọc thành công", billingService.payDeposit(request));
     }
@@ -91,5 +95,19 @@ public class BillingController {
     @GetMapping("/vnpay-return")
     public ApiResponse<VnPayCallbackResponse> handleVnPayReturn(@RequestParam Map<String, String> vnpParams) {
         return ApiResponse.success(billingService.processVnPayReturn(vnpParams));
+    }
+
+    /**
+     * Báo cáo đối soát ca thu ngân (Dành cho Lễ tân giao ca và Kế toán đối soát)
+     */
+    @GetMapping("/shift-report")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'ACCOUNTANT')")
+    public ApiResponse<ShiftReportResponse> getShiftReport(
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.Instant fromTime,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) java.time.Instant toTime,
+            @RequestParam(required = false) String staffUsername
+    ) {
+        return ApiResponse.success("Lấy báo cáo ca thu ngân thành công",
+                billingService.getShiftReport(fromTime, toTime, staffUsername));
     }
 }

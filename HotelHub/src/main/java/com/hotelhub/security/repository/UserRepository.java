@@ -3,6 +3,8 @@ package com.hotelhub.security.repository;
 import com.hotelhub.security.domain.Role;
 import com.hotelhub.security.domain.User;
 import com.hotelhub.security.domain.UserStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +12,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Repository thao tác với bảng users trong cơ sở dữ liệu.
@@ -19,10 +22,10 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE u.deleted = false " +
             "AND r IN :staffRoles AND (:role IS NULL OR :role MEMBER OF u.roles) " +
             "AND (:status IS NULL OR u.status = :status)")
-    org.springframework.data.domain.Page<User> searchStaff(
-            @Param("staffRoles") java.util.Set<Role> staffRoles,
+    Page<User> searchStaff(
+            @Param("staffRoles") Set<Role> staffRoles,
             @Param("role") Role role, @Param("status") UserStatus status,
-            org.springframework.data.domain.Pageable pageable);
+            Pageable pageable);
 
     /**
      * Tìm người dùng theo username chính xác

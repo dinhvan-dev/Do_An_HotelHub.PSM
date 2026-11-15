@@ -31,6 +31,7 @@ public class BillSummaryResponse {
     private List<ChargeResponse> charges;
     private List<PaymentResponse> payments;
     private BigDecimal totalCharges;
+    private BigDecimal totalRefunds;
     private BigDecimal totalPaid;
     private BigDecimal balance;
     private boolean settled;        // Đã thanh toán hết chưa? (true nếu balance <= 0)

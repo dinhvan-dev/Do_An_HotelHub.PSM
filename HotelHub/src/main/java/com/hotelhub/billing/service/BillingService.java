@@ -7,6 +7,7 @@ import com.hotelhub.booking.domain.Booking;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Map;
 
 public interface BillingService {
@@ -45,4 +46,7 @@ public interface BillingService {
 
     // 8. Xử lý Return URL khi người dùng redirect về từ VNPAY (Client Redirect)
     VnPayCallbackResponse processVnPayReturn(Map<String, String> vnpParams);
+
+    // xử lý xuất báo cáo ca
+    ShiftReportResponse getShiftReport(Instant fromTime, Instant toTime, String staffUsername);
 }

@@ -25,7 +25,7 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, String
         SELECT COUNT(bi) FROM BookingItem bi
         JOIN bi.booking b
         WHERE bi.roomTypeId = :roomTypeId
-          AND b.status IN :statuses
+           AND b.status IN :statuses
           AND b.checkInDate < :checkOutDate
           AND b.checkOutDate > :checkInDate
           AND b.deleted = false

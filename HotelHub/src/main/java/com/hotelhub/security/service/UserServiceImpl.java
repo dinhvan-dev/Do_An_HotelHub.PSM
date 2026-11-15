@@ -12,6 +12,8 @@ import com.hotelhub.security.exception.SecurityErrorCode;
 import com.hotelhub.security.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,8 +28,8 @@ import java.util.Set;
 public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
-    public org.springframework.data.domain.Page<User> searchStaff(
-            Role role, UserStatus status, org.springframework.data.domain.Pageable pageable) {
+    public Page<User> searchStaff(
+            Role role, UserStatus status, Pageable pageable) {
         return userRepository.searchStaff(java.util.Set.of(Role.ADMIN, Role.MANAGER,
                 Role.RECEPTIONIST, Role.HOUSEKEEPER, Role.ACCOUNTANT), role, status, pageable);
     }

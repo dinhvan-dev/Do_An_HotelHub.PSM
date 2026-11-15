@@ -1,5 +1,6 @@
 package com.hotelhub.billing.domain;
 
+import com.hotelhub.billing.constant.BillingConstants;
 import com.hotelhub.billing.enums.PaymentMethod;
 import com.hotelhub.billing.enums.PaymentStatus;
 import com.hotelhub.billing.enums.PaymentType;
@@ -66,7 +67,7 @@ public class Payment extends BaseEntity {
     @PrePersist
     public void prePersist() {
         if (this.paymentCode == null || this.paymentCode.isBlank()) {
-            this.paymentCode = "PAY-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            this.paymentCode = BillingConstants.PREFIX_PAYMENT + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         }
     }
 }
