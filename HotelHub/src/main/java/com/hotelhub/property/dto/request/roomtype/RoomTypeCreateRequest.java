@@ -27,6 +27,12 @@ public record RoomTypeCreateRequest(
 
         String description,
 
+        @NotBlank(message = "Hạng phòng không được để trống")
+        String roomCategoryId,
+
+        @Size(max = 50, message = "Thông tin cấu hình giường không vượt quá 50 ký tự")
+        String bedConfiguration,
+
         @NotNull(message = "Giá cơ bản không được để trống")
         @DecimalMin(value = "0.0", inclusive = false, message = "Giá cơ bản phải lớn hơn 0")
         @Digits(integer = 12, fraction = 2, message = "Giá cơ bản tối đa 12 số nguyên và 2 số thập phân")
@@ -60,6 +66,8 @@ public record RoomTypeCreateRequest(
     public RoomTypeCreateRequest {
         name = (name != null) ? name.trim() : null;
         code = (code != null) ? code.trim().toUpperCase() : null;
+        roomCategoryId = (roomCategoryId != null && !roomCategoryId.isBlank()) ? roomCategoryId.trim() : null;
+        bedConfiguration = (bedConfiguration != null && !bedConfiguration.isBlank()) ? bedConfiguration.trim() : null;
         if (extraAdultsAllowed == null) extraAdultsAllowed = 0;
         if (extraChildrenAllowed == null) extraChildrenAllowed = 0;
         if (active == null) active = true;

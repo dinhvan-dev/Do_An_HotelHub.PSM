@@ -17,7 +17,8 @@ import java.time.LocalDate;
         indexes = {
                 @Index(name = "idx_guests_phone", columnList = "phone_number"),
                 @Index(name = "idx_guests_email", columnList = "email"),
-                @Index(name = "idx_guests_id_lookup", columnList = "id_type, id_number")
+                @Index(name = "idx_guests_id_lookup", columnList = "id_type, id_number"),
+                @Index(name = "idx_guests_user_id", columnList = "user_id")
         }
 )
 public class Guest extends BaseEntity {
@@ -34,6 +35,9 @@ public class Guest extends BaseEntity {
     public void setId(String id) {
         this.guestId = id;
     }
+
+    @Column(name = "user_id", unique = true, length = 36)
+    private String userId; // Liên kết với tài khoản User (ROLE_GUEST) khi khách tự đặt phòng trực tuyến
 
     @Column(name = "full_name", nullable = false, length = 100)
     private String fullName;

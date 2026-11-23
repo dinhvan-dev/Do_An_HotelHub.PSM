@@ -30,7 +30,7 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
      * Lấy chi tiết Loại phòng kèm luôn Tiện ích (Eager fetch amenities)
      * Tránh lỗi LazyInitializationException khi hiển thị chi tiết ra giao diện
      */
-    @EntityGraph(attributePaths = {"amenities"})
+    @EntityGraph(attributePaths = {"amenities", "roomCategory"})
     @Query("SELECT rt FROM RoomType rt WHERE rt.code = :code AND rt.deleted = false")
     Optional<RoomType> findByCodeWithAmenities(@Param("code") String code);
 
@@ -39,39 +39,55 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
     @Query("SELECT COUNT(rt) > 0 FROM RoomType rt WHERE rt.code = :code AND rt.roomTypeId <> :id AND rt.deleted = false")
     boolean existsByCodeAndIdNotAndDeletedFalse(@Param("code") String code, @Param("id") String id);
 
+    @Query("SELECT COUNT(rt) FROM RoomType rt WHERE rt.roomCategory.categoryId = :categoryId AND rt.deleted = false")
+    long countByRoomCategoryIdAndDeletedFalse(@Param("categoryId") String categoryId);
+
+    @Query("SELECT rt.roomCategory.categoryId, COUNT(rt) FROM RoomType rt WHERE rt.deleted = false AND rt.roomCategory IS NOT NULL GROUP BY rt.roomCategory.categoryId")
+    List<Object[]> countRoomTypesGroupedByCategory();
+
     /**
      * Lấy danh sách đang kinh doanh cho trang chủ (chỉ lấy loại phòng active và chưa xóa)
      */
+    @EntityGraph(attributePaths = {"roomCategory"})
     List<RoomType> findAllByActiveTrueAndDeletedFalse();
+
+    @EntityGraph(attributePaths = {"roomCategory"})
+    @Query("SELECT rt FROM RoomType rt WHERE rt.active = true AND rt.deleted = false AND (:roomCategoryId IS NULL OR rt.roomCategory.categoryId = :roomCategoryId)")
+    List<RoomType> findActiveByCategory(@Param("roomCategoryId") String roomCategoryId);
 
     /**
      * TÌM KIẾM THEO NGHIỆP VỤ ĐẶT PHÒNG:
-     * Lọc loại phòng phù hợp với số lượng người lớn, trẻ em và khoảng giá
+     * Lọc loại phòng phù hợp với hạng phòng, số lượng người lớn, trẻ em và khoảng giá
      */
+    @EntityGraph(attributePaths = {"roomCategory"})
     @Query("SELECT rt FROM RoomType rt " +
             "WHERE rt.active = true AND rt.deleted = false " +
+            "AND (:roomCategoryId IS NULL OR rt.roomCategory.categoryId = :roomCategoryId) " +
             "AND (rt.maxOccupancy + rt.extraAdultsAllowed >= :adults) " +
             "AND (rt.extraChildrenAllowed >= :children) " +
             "AND (:minPrice IS NULL OR rt.basePrice >= :minPrice) " +
             "AND (:maxPrice IS NULL OR rt.basePrice <= :maxPrice)")
     List<RoomType> findAvailableRoomTypes(
+            @Param("roomCategoryId") String roomCategoryId,
             @Param("adults") int adults,
             @Param("children") int children,
             @Param("minPrice") BigDecimal minPrice,
             @Param("maxPrice") BigDecimal maxPrice
     );
 
-    @EntityGraph(attributePaths = {"amenities"})
+    @EntityGraph(attributePaths = {"amenities", "roomCategory"})
     @Query("SELECT rt FROM RoomType rt WHERE rt.roomTypeId = :id AND rt.deleted = false")
     Optional<RoomType> findByIdWithAmenities(@Param("id") String id);
 
     /**
      * Lấy toàn bộ danh sách loại phòng chưa xóa
      */
+    @EntityGraph(attributePaths = {"roomCategory"})
     List<RoomType> findAllByDeletedFalse();
 
     /**
      * Phân trang quản trị Admin
      */
+    @EntityGraph(attributePaths = {"roomCategory"})
     Page<RoomType> findAllByDeletedFalse(Pageable pageable);
 }

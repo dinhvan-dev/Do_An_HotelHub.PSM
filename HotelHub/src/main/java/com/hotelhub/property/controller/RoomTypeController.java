@@ -31,8 +31,10 @@ public class RoomTypeController {
     // =========================================================================
 
     @GetMapping
-    public ApiResponse<List<RoomTypeResponse>> getActiveRoomTypes() {
-        return ApiResponse.success(roomTypeService.getActiveRoomTypes());
+    public ApiResponse<List<RoomTypeResponse>> getActiveRoomTypes(
+            @RequestParam(required = false) String roomCategoryId
+    ) {
+        return ApiResponse.success(roomTypeService.getActiveRoomTypes(roomCategoryId));
     }
 
     /**
@@ -50,12 +52,13 @@ public class RoomTypeController {
 
     @GetMapping("/filter")
     public ApiResponse<List<RoomTypeResponse>> filterRoomTypes(
+            @RequestParam(required = false) String roomCategoryId,
             @RequestParam int adults,
             @RequestParam(defaultValue = "0") int children,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice
     ) {
-        return ApiResponse.success(roomTypeService.filterRoomTypes(adults, children, minPrice, maxPrice));
+        return ApiResponse.success(roomTypeService.filterRoomTypes(roomCategoryId, adults, children, minPrice, maxPrice));
     }
 
     // =========================================================================

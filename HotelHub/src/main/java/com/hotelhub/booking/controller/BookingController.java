@@ -1,6 +1,8 @@
 package com.hotelhub.booking.controller;
 
+import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.dto.request.*;
+import com.hotelhub.booking.dto.response.AutoAssignSuggestionResponse;
 import com.hotelhub.booking.dto.response.BookingDetailResponse;
 import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.booking.dto.response.RoomAvailabilityResponse;
@@ -9,6 +11,7 @@ import com.hotelhub.booking.service.BookingService;
 import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.common.response.ApiResponse;
 import com.hotelhub.common.response.PageResponse;
+import com.hotelhub.security.domain.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
@@ -18,6 +21,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -30,6 +34,59 @@ public class BookingController {
 
     private final BookingService bookingService;
 
+    // =========================================================================
+    // 0. SELF-SERVICE DÀNH CHO TÀI KHOẢN KHÁCH HÀNG ĐÃ ĐĂNG NHẬP (/my)
+    // (Đặt trước /{id} để không bị path variable nuốt đường dẫn)
+    // =========================================================================
+
+    @PostMapping("/my")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<BookingDetailResponse> createMyBooking(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @Valid @RequestBody GuestBookingCreateRequest request
+    ) {
+        return ApiResponse.created(
+                "Đặt phòng thành công",
+                bookingService.createGuestBooking(currentUser.getId(), request)
+        );
+    }
+
+    @GetMapping("/my")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<PageResponse<BookingResponse>> getMyBookings(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @RequestParam(required = false) BookingStatus status,
+            @ParameterObject @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
+        return ApiResponse.success(bookingService.getMyBookings(currentUser.getId(), status, pageable));
+    }
+
+    @GetMapping("/my/{id}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<BookingDetailResponse> getMyBookingById(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @PathVariable String id
+    ) {
+        return ApiResponse.success(bookingService.getMyBookingById(currentUser.getId(), id));
+    }
+
+    @PostMapping("/my/{id}/cancel")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<BookingDetailResponse> cancelMyBooking(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @PathVariable String id,
+            @Valid @RequestBody BookingCancelRequest request
+    ) {
+        return ApiResponse.success(
+                "Hủy đơn đặt phòng thành công",
+                bookingService.cancelMyBooking(currentUser.getId(), id, request)
+        );
+    }
+
+    // =========================================================================
+    // 1. TRA CỨU PHÒNG TRỐNG & DANH SÁCH ĐƠN (LỄ TÂN / QUẢN LÝ)
+    // =========================================================================
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
@@ -40,10 +97,19 @@ public class BookingController {
         return ApiResponse.success(bookingService.searchBookings(criteria, pageable));
     }
 
-    @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
-    public ApiResponse<BookingDetailResponse> getBookingById(@PathVariable String id) {
-        return ApiResponse.success(bookingService.getBookingById(id));
+    /**
+     * Tra cứu phòng trống: Cho phép cả nhân viên và khách ngoài web tra cứu, hỗ trợ lọc theo Hạng phòng
+     */
+    @GetMapping("/availability")
+    public ApiResponse<List<RoomAvailabilityResponse>> checkAvailability(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkInDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOutDate,
+            @RequestParam(required = false) String roomCategoryId
+    ) {
+        if (checkInDate == null || checkOutDate == null || !checkOutDate.isAfter(checkInDate)) {
+            throw new BusinessException(BookingErrorCode.INVALID_BOOKING_DATES);
+        }
+        return ApiResponse.success(bookingService.checkAvailability(checkInDate, checkOutDate, roomCategoryId));
     }
 
     @GetMapping("/code/{bookingCode}")
@@ -52,22 +118,20 @@ public class BookingController {
         return ApiResponse.success(bookingService.getBookingByCode(bookingCode));
     }
 
-    /**
-     * Tra cứu phòng trống: Cho phép cả nhân viên và khách ngoài web tra cứu
-     */
-    @GetMapping("/availability")
-    public ApiResponse<List<RoomAvailabilityResponse>> checkAvailability(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkInDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOutDate
-    ) {
-        if (checkInDate == null || checkOutDate == null || !checkOutDate.isAfter(checkInDate)) {
-            throw new BusinessException(BookingErrorCode.INVALID_BOOKING_DATES);
-        }
-        return ApiResponse.success(bookingService.checkAvailability(checkInDate, checkOutDate));
+    @GetMapping("/{id}/suggested-rooms")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<AutoAssignSuggestionResponse> suggestRoomsForBooking(@PathVariable String id) {
+        return ApiResponse.success(bookingService.suggestRoomsForBooking(id));
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<BookingDetailResponse> getBookingById(@PathVariable String id) {
+        return ApiResponse.success(bookingService.getBookingById(id));
     }
 
     // =========================================================================
-    // 2. TẠO MỚI ĐƠN ĐẶT PHÒNG
+    // 2. TẠO MỚI ĐƠN ĐẶT PHÒNG (NHÂN VIÊN LỄ TÂN / QUẢN LÝ)
     // =========================================================================
 
     @PostMapping
@@ -78,7 +142,7 @@ public class BookingController {
     }
 
     // =========================================================================
-    // 3. QUY TRÌNH VẬN HÀNH: CHECK-IN, CHECK-OUT & HỦY ĐƠN
+    // 3. QUY TRÌNH VẬN HÀNH: CHECK-IN, CHECK-OUT, HỦY ĐƠN & NO-SHOW
     // =========================================================================
 
     @PostMapping("/{id}/check-in")
@@ -108,9 +172,6 @@ public class BookingController {
         return ApiResponse.success("Hủy đơn đặt phòng thành công", bookingService.cancelBooking(id, request));
     }
 
-    /**
-     * Đánh dấu khách không đến nhận phòng (No-Show) và giải phóng phòng giữ chỗ
-     */
     @PostMapping("/{id}/no-show")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
     public ApiResponse<BookingDetailResponse> markNoShow(

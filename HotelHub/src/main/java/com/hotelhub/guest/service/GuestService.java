@@ -3,6 +3,7 @@ package com.hotelhub.guest.service;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.common.response.PageResponse;
+import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.domain.IdType;
 import com.hotelhub.guest.dto.request.GuestBlacklistRequest;
 import com.hotelhub.guest.dto.request.GuestCreateRequest;
@@ -65,5 +66,22 @@ public interface GuestService {
     GuestResponse getGuestByPhone(String phoneNumber);
 
     List<BookingResponse> getBookingsByGuestId(String guestId);
+
+    /**
+     * Lấy hồ sơ Guest gắn với tài khoản User hiện tại (có thể trả null nếu chưa đặt phòng lần nào)
+     */
+    GuestResponse getGuestByUserId(String userId);
+
+    /**
+     * Tìm hoặc tạo/liên kết hồ sơ Guest cho tài khoản User đang đăng nhập
+     */
+    Guest resolveOrCreateGuestForUser(
+            String userId,
+            String fullName,
+            String phoneNumber,
+            String email,
+            IdType idType,
+            String idNumber
+    );
 
 }

@@ -17,6 +17,9 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, String
     @Query("SELECT bi FROM BookingItem bi WHERE bi.booking.bookingId = :bookingId AND bi.deleted = false")
     List<BookingItem> findAllByBookingIdAndDeletedFalse(@Param("bookingId") String bookingId);
 
+    @Query("SELECT bi FROM BookingItem bi WHERE bi.booking.bookingId IN :bookingIds AND bi.deleted = false")
+    List<BookingItem> findAllByBookingIdInAndDeletedFalse(@Param("bookingIds") Collection<String> bookingIds);
+
     /**
      * VŨ KHÍ CHỐNG OVERBOOKING HOÀN HẢO:
      * Đếm số phòng đang bị chiếm giữ theo danh sách trạng thái truyền động từ Service (kể cả PENDING giữ chỗ).

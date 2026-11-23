@@ -1,5 +1,6 @@
 package com.hotelhub.booking.dto.request;
 
+import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.booking.domain.SourceType;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
@@ -39,6 +40,18 @@ public class BookingCreateRequest {
     @Digits(integer = 12, fraction = 2, message = "Số tiền đặt cọc không hợp lệ")
     @Builder.Default
     private BigDecimal depositAmount = BigDecimal.ZERO;
+
+    @Builder.Default
+    private FloorPreference floorPreference = FloorPreference.ANY;
+
+    @Builder.Default
+    private boolean preferAdjacentRooms = false;
+
+    @Builder.Default
+    private boolean preferQuietRoom = false;
+
+    @Builder.Default
+    private boolean waitForOnlinePayment = false;
 
     @Size(max = 500, message = "Yêu cầu đặc biệt không vượt quá 500 ký tự")
     private String specialRequests;

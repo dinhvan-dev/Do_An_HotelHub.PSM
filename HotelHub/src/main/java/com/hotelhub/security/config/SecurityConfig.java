@@ -74,6 +74,8 @@ public class SecurityConfig {
                 // 5. Cấu hình phân quyền URL
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/room-categories/admin", "/api/v1/room-types/admin").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/room-categories/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/room-types/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/bookings/availability").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/billing/vnpay-ipn", "/api/v1/billing/vnpay-return").permitAll()

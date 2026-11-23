@@ -26,16 +26,20 @@ import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.repository.GuestRepository;
 import com.hotelhub.property.domain.Room;
+import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
+import com.hotelhub.security.domain.CustomUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.Redisson;
 import org.redisson.RedissonMultiLock;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -530,6 +534,9 @@ public class BillingServiceImpl implements BillingService {
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND,
                         "Không tìm thấy đơn đặt phòng: " + request.getBookingCode()));
 
+        // BƯỚC 1.5: Kiểm tra quyền sở hữu khi người gọi là tài khoản GUEST (không có quyền nhân viên)
+        enforceBookingPaymentAccess(booking);
+
         // BƯỚC 2: Kiểm tra tính hợp lệ của trạng thái đơn theo từng loại thanh toán
         if (booking.getStatus() == BookingStatus.CANCELLED) {
             log.warn("[VnPay] Đơn {} đã bị hủy, không thể tiếp tục thanh toán!", booking.getBookingCode());
@@ -660,6 +667,35 @@ public class BillingServiceImpl implements BillingService {
                 .build();
     }
 
+    private void enforceBookingPaymentAccess(Booking booking) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return;
+        }
+        boolean isStaff = authentication.getAuthorities().stream()
+                .anyMatch(a -> {
+                    String role = a.getAuthority();
+                    return "ROLE_ADMIN".equals(role)
+                            || "ROLE_MANAGER".equals(role)
+                            || "ROLE_RECEPTIONIST".equals(role)
+                            || "ROLE_ACCOUNTANT".equals(role);
+                });
+        if (isStaff) {
+            return;
+        }
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof CustomUserDetails userDetails) {
+            Guest ownerGuest = guestRepository.findByUserIdAndDeletedFalse(userDetails.getId()).orElse(null);
+            if (ownerGuest == null || !ownerGuest.getId().equals(booking.getGuestId())) {
+                log.warn("[VnPay] Tài khoản {} cố gắng tạo link thanh toán cho đơn không thuộc sở hữu: {}",
+                        userDetails.getUsername(), booking.getBookingCode());
+                throw new AccessDeniedException("Bạn không có quyền thanh toán cho đơn đặt phòng này");
+            }
+        } else {
+            throw new AccessDeniedException("Bạn không có quyền thanh toán cho đơn đặt phòng này");
+        }
+    }
+
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VnPayIpnResponse processVnPayIpn(Map<String, String> vnpParams) {
@@ -749,7 +785,8 @@ public class BillingServiceImpl implements BillingService {
                     String roomTypeId = entry.getKey(); //
                     long requiredCount = entry.getValue(); // số phòng đơn này cần
 
-                    long totalPhysical = roomRepository.countByRoomTypeIdAndActiveTrueAndDeletedFalse(roomTypeId); // tổng số phòng có sẵn
+                    long totalPhysical = roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse(
+                            roomTypeId, RoomStatus.MAINTENANCE); // tổng số phòng có sẵn (loại trừ phòng bảo trì)
                     long bookedCount = bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(roomTypeId, activeStatuses, freshBooking.getCheckInDate(), freshBooking.getCheckOutDate()); // số phòng đã có khách chốt
 
                     // số phòng còn trống = Tổng số phòng vật lý - số phòng đã có khách đặt

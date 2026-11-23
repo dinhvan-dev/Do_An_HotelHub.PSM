@@ -17,6 +17,7 @@ public class PropertyCacheConfig {
     public RedisCacheManagerBuilderCustomizer propertyCacheCustomizer() {
         return builder -> builder
                 // Cấu hình TTL riêng cho dữ liệu của Property:
-                .withCacheConfiguration("room_types", RedisCacheConfiguration.defaultCacheConfig().entryTtl(Duration.ofHours(2)));
+                .withCacheConfiguration("room_types", RedisCacheConfiguration.defaultCacheConfig().entryTtl(Duration.ofHours(2)))
+                .withCacheConfiguration("room_categories", RedisCacheConfiguration.defaultCacheConfig().entryTtl(Duration.ofHours(2)));
     }
 }

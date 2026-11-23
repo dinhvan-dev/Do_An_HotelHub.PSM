@@ -72,6 +72,19 @@ public class Booking extends BaseEntity {
         @Builder.Default
         private BigDecimal depositAmount = BigDecimal.ZERO; // Số tiền đặt cọc
 
+        @Enumerated(EnumType.STRING)
+        @Column(name = "floor_preference", nullable = false, length = 20)
+        @Builder.Default
+        private FloorPreference floorPreference = FloorPreference.ANY; // Sở thích tầng (ANY / HIGH / LOW)
+
+        @Column(name = "prefer_adjacent_rooms", nullable = false)
+        @Builder.Default
+        private boolean preferAdjacentRooms = false; // Ưu tiên xếp các phòng gần nhau cùng tầng
+
+        @Column(name = "prefer_quiet_room", nullable = false)
+        @Builder.Default
+        private boolean preferQuietRoom = false; // Ưu tiên phòng yên tĩnh
+
         @Column(name = "special_requests", columnDefinition = "TEXT")
         private String specialRequests; // Yêu cầu đặc biệt
 

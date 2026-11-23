@@ -19,6 +19,8 @@ public interface GuestRepository extends JpaRepository<Guest, String> {
     @Query("SELECT g FROM Guest g WHERE g.guestId = :id AND g.deleted = false")
     Optional<Guest> findByIdAndDeletedFalse(@Param("id") String id);
 
+    Optional<Guest> findByUserIdAndDeletedFalse(String userId);
+
     boolean existsByIdTypeAndIdNumberAndDeletedFalse(IdType idType, String idNumber);
 
     @Query("SELECT COUNT(g) > 0 FROM Guest g WHERE g.idType = :idType AND g.idNumber = :idNumber AND g.guestId <> :excludeId AND g.deleted = false")

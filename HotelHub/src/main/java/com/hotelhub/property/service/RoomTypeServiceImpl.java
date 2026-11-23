@@ -2,18 +2,21 @@ package com.hotelhub.property.service;
 
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.common.exception.BusinessException;
+import com.hotelhub.property.domain.RoomCategory;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.dto.request.roomtype.RoomTypeCreateRequest;
 import com.hotelhub.property.dto.request.roomtype.RoomTypeUpdateRequest;
 import com.hotelhub.property.dto.response.RoomTypeResponse;
 import com.hotelhub.property.exception.PropertyErrorCode;
 import com.hotelhub.property.mapper.PropertyMapper;
+import com.hotelhub.property.repository.RoomCategoryRepository;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,12 +32,16 @@ import java.util.List;
 public class RoomTypeServiceImpl implements RoomTypeService {
 
     private final RoomTypeRepository roomTypeRepository;
+    private final RoomCategoryRepository roomCategoryRepository;
     private final RoomRepository roomRepository;
     private final PropertyMapper propertyMapper;
 
     @Override
     @Transactional
-    @CacheEvict(value = "room_types", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "room_types", allEntries = true),
+            @CacheEvict(value = "room_categories", allEntries = true)
+    })
     public RoomTypeResponse createRoomType(RoomTypeCreateRequest request) {
         log.info("[RoomTypeService] Tạo mới loại phòng với mã: {}", request.code());
 
@@ -42,7 +49,10 @@ public class RoomTypeServiceImpl implements RoomTypeService {
             throw new BusinessException(PropertyErrorCode.ROOM_TYPE_CODE_ALREADY_EXISTS);
         }
 
+        RoomCategory category = findCategoryById(request.roomCategoryId());
+
         RoomType roomType = propertyMapper.toEntity(request);
+        roomType.setRoomCategory(category);
         RoomType savedRoomType = roomTypeRepository.save(roomType);
 
         log.info("[RoomTypeService] Đã tạo thành công loại phòng: id={}, code={}", savedRoomType.getId(), savedRoomType.getCode());
@@ -51,11 +61,19 @@ public class RoomTypeServiceImpl implements RoomTypeService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "room_types", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "room_types", allEntries = true),
+            @CacheEvict(value = "room_categories", allEntries = true)
+    })
     public RoomTypeResponse updateRoomType(String id, RoomTypeUpdateRequest request) {
         log.info("[RoomTypeService] Cập nhật loại phòng: id={}", id);
 
         RoomType roomType = findEntityById(id);
+
+        if (request.roomCategoryId() != null && !request.roomCategoryId().isBlank()) {
+            RoomCategory category = findCategoryById(request.roomCategoryId());
+            roomType.setRoomCategory(category);
+        }
 
         propertyMapper.updateEntityFromRequest(request, roomType);
         RoomType updatedRoomType = roomTypeRepository.save(roomType);
@@ -66,7 +84,10 @@ public class RoomTypeServiceImpl implements RoomTypeService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "room_types", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "room_types", allEntries = true),
+            @CacheEvict(value = "room_categories", allEntries = true)
+    })
     public void deleteRoomType(String id) {
         log.info("[RoomTypeService] Yêu cầu xóa loại phòng: id={}", id);
 
@@ -109,34 +130,43 @@ public class RoomTypeServiceImpl implements RoomTypeService {
     }
 
     @Override
-    @Cacheable(value = "room_types", key = "'all_active'")
-    public List<RoomTypeResponse> getActiveRoomTypes() {
-        log.debug("[RoomTypeService] Cache miss - Lấy toàn bộ danh sách loại phòng active");
-        return propertyMapper.toRoomTypeResponseList(roomTypeRepository.findAllByActiveTrueAndDeletedFalse());
+    @Cacheable(value = "room_types", key = "'all_active:' + (#roomCategoryId != null ? #roomCategoryId : 'all')")
+    public List<RoomTypeResponse> getActiveRoomTypes(String roomCategoryId) {
+        log.debug("[RoomTypeService] Cache miss - Lấy danh sách loại phòng active, category={}", roomCategoryId);
+        List<RoomType> list = (roomCategoryId == null || roomCategoryId.isBlank())
+                ? roomTypeRepository.findAllByActiveTrueAndDeletedFalse()
+                : roomTypeRepository.findActiveByCategory(roomCategoryId.trim());
+        return propertyMapper.toRoomTypeResponseList(list);
     }
 
     @Override
-    @Cacheable(value = "room_types", key = "'all'")
+    @Cacheable(value = "room_types", key = "'page:' + #pageable.pageNumber + ':' + #pageable.pageSize + ':' + #pageable.sort")
     public PageResponse<RoomTypeResponse> getAllRoomTypes(Pageable pageable) {
         Page<RoomType> page = roomTypeRepository.findAllByDeletedFalse(pageable);
         return PageResponse.from(page.map(propertyMapper::toResponse));
     }
 
     @Override
-    public List<RoomTypeResponse> filterRoomTypes(int adults, int children, BigDecimal minPrice, BigDecimal maxPrice) {
-        log.debug("[RoomTypeService] Lọc loại phòng: adults={}, children={}, minPrice={}, maxPrice={}",
-                adults, children, minPrice, maxPrice);
-        List<RoomType> matchingRoomTypes = roomTypeRepository.findAvailableRoomTypes(adults, children, minPrice, maxPrice);
+    public List<RoomTypeResponse> filterRoomTypes(String roomCategoryId, int adults, int children, BigDecimal minPrice, BigDecimal maxPrice) {
+        log.debug("[RoomTypeService] Lọc loại phòng: category={}, adults={}, children={}, minPrice={}, maxPrice={}",
+                roomCategoryId, adults, children, minPrice, maxPrice);
+        String cleanCategory = (roomCategoryId != null && !roomCategoryId.isBlank()) ? roomCategoryId.trim() : null;
+        List<RoomType> matchingRoomTypes = roomTypeRepository.findAvailableRoomTypes(cleanCategory, adults, children, minPrice, maxPrice);
         return propertyMapper.toRoomTypeResponseList(matchingRoomTypes);
     }
 
     // =========================================================================
-    // HELPER METHOD
+    // HELPER METHODS
     // =========================================================================
 
     private RoomType findEntityById(String id) {
         return roomTypeRepository.findById(id)
                 .filter(rt -> !rt.isDeleted())
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));
+    }
+
+    private RoomCategory findCategoryById(String categoryId) {
+        return roomCategoryRepository.findByIdAndDeletedFalse(categoryId)
+                .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_CATEGORY_NOT_FOUND));
     }
 }

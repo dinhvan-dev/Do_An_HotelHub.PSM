@@ -6,6 +6,7 @@ import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.booking.mapper.BookingMapper;
 import com.hotelhub.booking.repository.BookingRepository;
 import com.hotelhub.common.exception.BusinessException;
+import com.hotelhub.common.exception.CommonErrorCode;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.domain.GuestStatus;
@@ -229,6 +230,99 @@ public class GuestServiceImpl implements GuestService {
         });
 
         return responses;
+    }
+
+    @Override
+    public GuestResponse getGuestByUserId(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return null;
+        }
+        return guestRepository.findByUserIdAndDeletedFalse(userId)
+                .map(guestMapper::toResponse)
+                .orElse(null);
+    }
+
+    @Override
+    @Transactional
+    public Guest resolveOrCreateGuestForUser(
+            String userId,
+            String fullName,
+            String phoneNumber,
+            String email,
+            IdType idType,
+            String idNumber
+    ) {
+        // 1. Ưu tiên tìm hồ sơ đã liên kết trực tiếp với tài khoản User
+        Guest linkedGuest = guestRepository.findByUserIdAndDeletedFalse(userId).orElse(null);
+        if (linkedGuest != null) {
+            if (linkedGuest.getStatus() == GuestStatus.BLACKLISTED) {
+                throw new BusinessException(GuestErrorCode.GUEST_IS_BLACKLISTED);
+            }
+            boolean changed = false;
+            if (StringUtils.hasText(fullName) && !fullName.trim().equals(linkedGuest.getFullName())) {
+                linkedGuest.setFullName(fullName.trim());
+                changed = true;
+            }
+            if (StringUtils.hasText(phoneNumber) && !phoneNumber.trim().equals(linkedGuest.getPhoneNumber())) {
+                linkedGuest.setPhoneNumber(phoneNumber.trim());
+                changed = true;
+            }
+            if (StringUtils.hasText(email) && !email.trim().equals(linkedGuest.getEmail())) {
+                linkedGuest.setEmail(email.trim());
+                changed = true;
+            }
+            return changed ? guestRepository.save(linkedGuest) : linkedGuest;
+        }
+
+        // 2. Chưa có hồ sơ gắn với User -> yêu cầu giấy tờ định danh cho lần đặt đầu tiên
+        IdType resolvedIdType = (idType != null) ? idType : IdType.CITIZEN_ID;
+        if (!StringUtils.hasText(idNumber)) {
+            throw new BusinessException(
+                    CommonErrorCode.INVALID_REQUEST,
+                    "Vui lòng nhập số CCCD/Hộ chiếu để khởi tạo hồ sơ lưu trú cho lần đặt phòng đầu tiên"
+            );
+        }
+        String cleanIdNumber = idNumber.trim();
+
+        // 3. Nếu hồ sơ với số giấy tờ đã tồn tại từ trước (do lễ tân tạo khi đi Walk-in) -> liên kết nếu chưa thuộc user khác
+        Guest existingById = guestRepository.findByIdTypeAndIdNumberAndDeletedFalse(resolvedIdType, cleanIdNumber)
+                .orElse(null);
+        if (existingById != null) {
+            if (existingById.getStatus() == GuestStatus.BLACKLISTED) {
+                throw new BusinessException(GuestErrorCode.GUEST_IS_BLACKLISTED);
+            }
+            if (StringUtils.hasText(existingById.getUserId()) && !existingById.getUserId().equals(userId)) {
+                throw new BusinessException(
+                        GuestErrorCode.GUEST_ID_NUMBER_ALREADY_EXISTS,
+                        "Số giấy tờ này đã được liên kết với một tài khoản khác trên hệ thống"
+                );
+            }
+            existingById.setUserId(userId);
+            if (StringUtils.hasText(fullName)) existingById.setFullName(fullName.trim());
+            if (StringUtils.hasText(phoneNumber)) existingById.setPhoneNumber(phoneNumber.trim());
+            if (StringUtils.hasText(email)) existingById.setEmail(email.trim());
+            return guestRepository.save(existingById);
+        }
+
+        // 4. Tạo mới hồ sơ Guest gắn với User
+        Guest newGuest = Guest.builder()
+                .userId(userId)
+                .fullName(StringUtils.hasText(fullName) ? fullName.trim() : "Khách hàng")
+                .phoneNumber(StringUtils.hasText(phoneNumber) ? phoneNumber.trim() : "")
+                .email(StringUtils.hasText(email) ? email.trim() : null)
+                .idType(resolvedIdType)
+                .idNumber(cleanIdNumber)
+                .status(GuestStatus.ACTIVE)
+                .vip(false)
+                .totalStays(0)
+                .build();
+
+        try {
+            return guestRepository.save(newGuest);
+        } catch (DataIntegrityViolationException ex) {
+            log.error("[GuestService] Xung đột khi tạo hồ sơ Guest cho userId={}: {}", userId, ex.getMessage());
+            throw new BusinessException(GuestErrorCode.GUEST_ID_NUMBER_ALREADY_EXISTS);
+        }
     }
 
 

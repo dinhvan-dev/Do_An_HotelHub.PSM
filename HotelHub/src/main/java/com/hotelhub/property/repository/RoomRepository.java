@@ -36,9 +36,19 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
     Long countByRoomTypeIdAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId);
 
     /**
-     * Tìm phòng khả dụng: Phải đang ACTIVE và chưa bị xóa
+     * Đếm số phòng vật lý đang hoạt động và KHÔNG ở trạng thái bảo trì (MAINTENANCE)
      */
-    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false")
+    @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status <> :excludedStatus AND r.active = true AND r.deleted = false")
+    Long countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse(
+            @Param("roomTypeId") String roomTypeId,
+            @Param("excludedStatus") RoomStatus excludedStatus
+    );
+
+    /**
+     * Tìm phòng khả dụng: Phải đang ACTIVE và chưa bị xóa (kèm RoomType)
+     */
+    @EntityGraph(attributePaths = {"roomType"})
+    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false ORDER BY r.floor ASC, r.roomNumber ASC")
     List<Room> findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId, @Param("status") RoomStatus status);
 
     @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.deleted = false")

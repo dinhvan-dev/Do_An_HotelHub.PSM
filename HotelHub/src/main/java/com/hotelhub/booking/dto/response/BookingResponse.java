@@ -1,6 +1,7 @@
 package com.hotelhub.booking.dto.response;
 
 import com.hotelhub.booking.domain.BookingStatus;
+import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.booking.domain.SourceType;
 import lombok.*;
 
@@ -21,14 +22,20 @@ public class BookingResponse {
     private String guestId;
     private String guestName;
     private String guestPhone;
+    private String roomTypeName;
+    private String roomNumber;
     private LocalDate checkInDate;
     private LocalDate checkOutDate;
     private Integer totalNights;
     private BookingStatus status;
     private SourceType sourceType;
+    private FloorPreference floorPreference;
+    private boolean preferAdjacentRooms;
+    private boolean preferQuietRoom;
     private Integer totalRooms;
     private BigDecimal totalAmount;
     private BigDecimal depositAmount;
+    private BigDecimal paidAmount;
     private Instant createdAt;
     private Instant updatedAt;
 }

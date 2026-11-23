@@ -26,4 +26,9 @@ public class BookingItemRequest {
     @Max(value = 6, message = "Số lượng trẻ em vượt quá quy định")
     @Builder.Default
     private Integer children = 0;
+
+    @Min(value = 1, message = "Số lượng phòng tối thiểu là 1")
+    @Max(value = 20, message = "Số lượng phòng tối đa cho mỗi loại là 20")
+    @Builder.Default
+    private Integer quantity = 1;
 }

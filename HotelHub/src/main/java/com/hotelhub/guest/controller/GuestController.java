@@ -1,5 +1,7 @@
 package com.hotelhub.guest.controller;
 
+import com.hotelhub.security.domain.CustomUserDetails;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.hotelhub.booking.dto.response.BookingResponse;
 import com.hotelhub.common.response.ApiResponse;
 import com.hotelhub.common.response.PageResponse;
@@ -28,6 +30,16 @@ import java.util.List;
 public class GuestController {
 
     private final GuestService guestService;
+
+    // =========================================================================
+    // 0. HỒ SƠ LƯU TRÚ CỦA CHÍNH TÀI KHOẢN ĐANG ĐĂNG NHẬP (GUEST SELF-SERVICE)
+    // =========================================================================
+
+    @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<GuestResponse> getMyGuestProfile(@AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ApiResponse.success(guestService.getGuestByUserId(currentUser.getId()));
+    }
 
     // =========================================================================
     // 1. TÌM KIẾM & TRA CỨU HỒ SƠ KHÁCH HÀNG

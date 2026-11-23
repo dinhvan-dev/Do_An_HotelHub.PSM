@@ -23,6 +23,8 @@ public record RoomTypeUpdateRequest(
 
         String description,
 
+        String roomCategoryId,
+
         @Size(max = 50, message = "Thông tin cấu hình giường không vượt quá 50 ký tự")
         String bedConfiguration,
 
@@ -59,7 +61,8 @@ public record RoomTypeUpdateRequest(
 ) {
     public RoomTypeUpdateRequest {
         name = (name != null) ? name.trim() : null;
-        bedConfiguration = (bedConfiguration != null) ? bedConfiguration.trim() : null;
+        roomCategoryId = (roomCategoryId != null && !roomCategoryId.isBlank()) ? roomCategoryId.trim() : null;
+        bedConfiguration = (bedConfiguration != null && !bedConfiguration.isBlank()) ? bedConfiguration.trim() : null;
         if (extraAdultsAllowed == null) extraAdultsAllowed = 0;
         if (extraChildrenAllowed == null) extraChildrenAllowed = 0;
         if (active == null) active = true;

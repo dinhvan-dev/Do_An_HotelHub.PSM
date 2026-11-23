@@ -20,9 +20,9 @@ public enum PropertyErrorCode implements ErrorCode {
     CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED(2010, "Không thể thay đổi loại phòng vì căn lưu trú đang có khách", HttpStatus.BAD_REQUEST),
     CANNOT_MANUALLY_OCCUPY_ROOM(2011, "Không thể thay đổi trạng thái căn lưu trú thành 'Có khách' thủ công", HttpStatus.BAD_REQUEST),
     MAINTENANCE_NOTE_REQUIRED(2012, "Ghi chú bảo trì bắt buộc khi chuyển sang trạng thái 'Đang bảo trì'", HttpStatus.BAD_REQUEST),
-    
-    
-    ;   
+    ROOM_CATEGORY_NOT_FOUND(2013, "Không tìm thấy hạng phòng yêu cầu", HttpStatus.NOT_FOUND),
+    ROOM_CATEGORY_CODE_ALREADY_EXISTS(2014, "Mã hạng phòng đã tồn tại trên hệ thống", HttpStatus.CONFLICT),
+    CANNOT_DELETE_ROOM_CATEGORY_IN_USE(2015, "Không thể xóa hạng phòng vì vẫn còn loại phòng trực thuộc", HttpStatus.BAD_REQUEST);
 
     private final int code;
     private final String message;

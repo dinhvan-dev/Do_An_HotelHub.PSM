@@ -1,0 +1,104 @@
+package com.hotelhub.booking.service;
+
+import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.domain.BookingItem;
+import com.hotelhub.booking.domain.FloorPreference;
+import com.hotelhub.property.domain.Room;
+import com.hotelhub.property.domain.RoomStatus;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RoomAutoAssignerTest {
+
+    private final RoomAutoAssigner assigner = new RoomAutoAssigner();
+
+    private Room room(String id, String number, int floor, String note) {
+        return Room.builder()
+                .roomId(id)
+                .roomNumber(number)
+                .floor(floor)
+                .status(RoomStatus.VACANT_CLEAN)
+                .note(note)
+                .active(true)
+                .build();
+    }
+
+    private BookingItem item(String id, String roomTypeId) {
+        return BookingItem.builder()
+                .bookingItemId(id)
+                .roomTypeId(roomTypeId)
+                .adults(2)
+                .children(0)
+                .build();
+    }
+
+    @Test
+    void highFloorPreferenceSelectsHighestAvailableFloor() {
+        Booking booking = Booking.builder()
+                .bookingId("bk-1")
+                .floorPreference(FloorPreference.HIGH)
+                .items(List.of(item("item-1", "rt-dlx")))
+                .build();
+
+        List<Room> candidates = List.of(
+                room("r-201", "201", 2, null),
+                room("r-502", "502", 5, null),
+                room("r-301", "301", 3, null)
+        );
+
+        var result = assigner.suggestAssignments(booking, Map.of("rt-dlx", candidates));
+        assertEquals("502", result.assignedByItemId().get("item-1").getRoomNumber());
+        assertTrue(result.reasonsByItemId().get("item-1").stream().anyMatch(r -> r.contains("Tầng 5")));
+    }
+
+    @Test
+    void quietRoomPreferenceAvoidsElevatorAndFavorsQuietRooms() {
+        Booking booking = Booking.builder()
+                .bookingId("bk-2")
+                .floorPreference(FloorPreference.ANY)
+                .preferQuietRoom(true)
+                .items(List.of(item("item-1", "rt-std")))
+                .build();
+
+        List<Room> candidates = List.of(
+                room("r-301", "301", 3, "Gần thang máy"),
+                room("r-305", "305", 3, "Phòng góc cuối hành lang, yên tĩnh")
+        );
+
+        var result = assigner.suggestAssignments(booking, Map.of("rt-std", candidates));
+        assertEquals("305", result.assignedByItemId().get("item-1").getRoomNumber());
+    }
+
+    @Test
+    void adjacentRoomsPreferenceClustersMultiRoomBookingOnSameFloor() {
+        Booking booking = Booking.builder()
+                .bookingId("bk-3")
+                .floorPreference(FloorPreference.HIGH)
+                .preferAdjacentRooms(true)
+                .items(List.of(item("item-1", "rt-dlx"), item("item-2", "rt-dlx")))
+                .build();
+
+        // Tầng 5 chỉ có 1 phòng lẻ; Tầng 3 có 2 phòng sát cạnh nhau 302 và 303
+        List<Room> candidates = List.of(
+                room("r-501", "501", 5, null),
+                room("r-302", "302", 3, null),
+                room("r-303", "303", 3, null),
+                room("r-201", "201", 2, null)
+        );
+
+        var result = assigner.suggestAssignments(booking, Map.of("rt-dlx", candidates));
+        Room assigned1 = result.assignedByItemId().get("item-1");
+        Room assigned2 = result.assignedByItemId().get("item-2");
+
+        assertNotNull(assigned1);
+        assertNotNull(assigned2);
+        assertEquals(3, assigned1.getFloor());
+        assertEquals(3, assigned2.getFloor());
+        assertNotEquals(assigned1.getId(), assigned2.getId());
+        assertEquals(1, Math.abs(assigner.extractRoomOrdinal(assigned1) - assigner.extractRoomOrdinal(assigned2)));
+    }
+}

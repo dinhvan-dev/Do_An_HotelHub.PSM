@@ -14,7 +14,8 @@ import java.util.Set;
 @Table(
         name = "room_types",
         indexes = {
-                @Index(name = "idx_room_types_active", columnList = "is_active")
+                @Index(name = "idx_room_types_active", columnList = "is_active"),
+                @Index(name = "idx_room_types_category_id", columnList = "room_category_id")
         }
 )
 @Getter
@@ -45,6 +46,13 @@ public class RoomType extends BaseEntity {
 
         @Column(name = "description", columnDefinition = "TEXT")
         private String description; // mô tả loại phòng
+
+        @ManyToOne(fetch = FetchType.LAZY)
+        @JoinColumn(name = "room_category_id")
+        private RoomCategory roomCategory; // Hạng phòng cha (Standard, Superior, Deluxe, Suite...)
+
+        @Column(name = "bed_configuration", length = 50)
+        private String bedConfiguration; // Cấu hình giường VD: 1 Giường King, 2 Giường đơn Twin
 
         @Column(name = "base_price", nullable = false, precision = 12, scale = 2)
         private BigDecimal basePrice; // giá cơ bản loại phòng

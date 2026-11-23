@@ -46,6 +46,27 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
 
     List<Booking> findAllByGuestIdAndDeletedFalseOrderByCreatedAtDesc(String guestId);
 
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    @Query(
+            value = """
+                SELECT b FROM Booking b
+                WHERE b.guestId = :guestId
+                  AND b.deleted = false
+                  AND (:status IS NULL OR b.status = :status)
+            """,
+            countQuery = """
+                SELECT COUNT(b.bookingId) FROM Booking b
+                WHERE b.guestId = :guestId
+                  AND b.deleted = false
+                  AND (:status IS NULL OR b.status = :status)
+            """
+    )
+    Page<Booking> findMyBookings(
+            @Param("guestId") String guestId,
+            @Param("status") BookingStatus status,
+            Pageable pageable
+    );
+
     @Query(
             value = """
     SELECT b FROM Booking b 

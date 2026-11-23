@@ -26,15 +26,17 @@ public interface PropertyMapper {
     // =========================================================================
 
     @Mapping(target = "roomTypeId", ignore = true)
+    @Mapping(target = "roomCategory", ignore = true)
     RoomType toEntity(RoomTypeCreateRequest request);
 
     /**
      * Cập nhật thông tin RoomType:
      * - Bỏ qua trường 'code' (khóa nghiệp vụ bất biến)
-     * - Bỏ qua 'amenities' và 'galleryImages' để xử lý an toàn trong @AfterMapping
+     * - Bỏ qua 'roomCategory', 'amenities' và 'galleryImages' để xử lý an toàn trong Service / @AfterMapping
      */
     @Mapping(target = "roomTypeId", ignore = true)
     @Mapping(target = "code", ignore = true)
+    @Mapping(target = "roomCategory", ignore = true)
     @Mapping(target = "amenities", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
     void updateEntityFromRequest(RoomTypeUpdateRequest request, @MappingTarget RoomType roomType);
@@ -58,6 +60,10 @@ public interface PropertyMapper {
 
     @Mapping(source = "roomTypeId", target = "roomTypeId")
     @Mapping(source = "roomTypeId", target = "id")
+    @Mapping(source = "roomCategory.categoryId", target = "roomCategoryId")
+    @Mapping(source = "roomCategory.code", target = "roomCategoryCode")
+    @Mapping(source = "roomCategory.name", target = "roomCategoryName")
+    @Mapping(source = "roomCategory.tierLevel", target = "tierLevel")
     RoomTypeResponse toResponse(RoomType roomType);
 
     List<RoomTypeResponse> toRoomTypeResponseList(List<RoomType> roomTypes);

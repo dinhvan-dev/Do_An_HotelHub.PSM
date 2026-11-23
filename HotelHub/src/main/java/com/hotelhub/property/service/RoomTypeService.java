@@ -19,15 +19,14 @@ public interface RoomTypeService {
 
     RoomTypeResponse getRoomTypeByCode(String code);
 
-    List<RoomTypeResponse> getActiveRoomTypes();
+    List<RoomTypeResponse> getActiveRoomTypes(String roomCategoryId);
 
     PageResponse<RoomTypeResponse> getAllRoomTypes(Pageable pageable);
 
     /**
-     * Lọc danh mục loại phòng theo tiêu chí sức chứa và khoảng giá
-     * (Chuẩn hóa tên hàm phản ánh đúng bản chất Catalog Filter)
+     * Lọc danh mục loại phòng theo hạng phòng, sức chứa và khoảng giá
      */
-    List<RoomTypeResponse> filterRoomTypes(int adults, int children, BigDecimal minPrice, BigDecimal maxPrice);
+    List<RoomTypeResponse> filterRoomTypes(String roomCategoryId, int adults, int children, BigDecimal minPrice, BigDecimal maxPrice);
 
     void deleteRoomType(String id);
 }
