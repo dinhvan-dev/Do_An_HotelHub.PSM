@@ -37,6 +37,7 @@ import org.redisson.RedissonMultiLock;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -660,6 +661,7 @@ public class BillingServiceImpl implements BillingService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VnPayIpnResponse processVnPayIpn(Map<String, String> vnpParams) {
         log.info("[VnPay IPN] Nhận Webhook thông báo từ VNPAY: {}", vnpParams);
         VnPayExecutionResult result = processVnPayPaymentCore(vnpParams);
@@ -673,15 +675,22 @@ public class BillingServiceImpl implements BillingService {
         };
     }
 
-    /**
-     * Bọc logic chốt phòng bằng Redisson MultiLock để chống Overbooking
-     */
-    private VnPayIpnResponse executeSuccessfulPaymentInsideLock(
-            Booking booking, BigDecimal paidAmount, PaymentType paymentType,
-            String vnpTxnRef, String vnpTransactionNo, String bankCode
-    )
-    {
 
+    private enum VnPayConfirmOutcome
+    {
+        CONFIRMED,
+        ALREADY_CONFIRMED,
+        CANCELLED_OUT_OF_ROOM,
+        CANCELLED_BY_EXPIRATION,
+        LOCK_FAILED
+    }
+
+    // Bọc logic chốt phòng bằng Redisson MultiLock + TransactionTemplate độc lập bên trong Lock
+    private VnPayConfirmOutcome executeSuccessfulPaymentInsideLock(Booking booking, BigDecimal paidAmount,
+                                                                   PaymentType paymentType, String vnpTxnRef,
+                                                                   String vnpTransactionNo, String bankCode)
+    {
+        // sắp xếp mã hạng phòng tăng dần để khi khóa nhiều loại phòng không bị khóa chéo
         List<String> sortedRoomTypeIds = booking.getItems().stream()
                 .map(BookingItem::getRoomTypeId)
                 .distinct()
@@ -692,92 +701,102 @@ public class BillingServiceImpl implements BillingService {
                 .map(id -> redissonClient.getLock("lock:roomtype:" + id))
                 .toList();
 
+        // Khóa gộp nhều hạng phòng cùng lúc bằng Rediss
         RedissonMultiLock multiLock = new RedissonMultiLock(lockList.toArray(new RLock[0]));
-
         String paymentCode = BillingConstants.PREFIX_VNPAY + vnpTransactionNo;
-        if (paymentRepository.existsByPaymentCodeAndDeletedFalse(paymentCode))
-        {
-            log.info(" [VnPay IPN] Giao dịch {} vừa được xác nhận bởi luồng đồng thời khác. Bỏ qua ghi đúp!", paymentCode);
-            return VnPayIpnResponse.success();
-        }
 
-        try {
+        try
+        {
+            // thử xin khóa : chờ tối đa 5s, giữ khóa tối đa 10s
             boolean acquired = multiLock.tryLock(5, 10, TimeUnit.SECONDS);
-            if (!acquired) {
-                log.warn("[VnPay IPN] Tranh chấp phòng! Không thể lấy khóa phân tán cho đơn: {}", booking.getBookingCode());
-                return VnPayIpnResponse.unknownError("Cannot acquire distributed lock");
+            if (!acquired)
+            {
+                log.warn("[VnPay IPN] Không thể lấy khóa phân tán cho đơn: {}", booking.getBookingCode());
+                return VnPayConfirmOutcome.LOCK_FAILED; // không lấy được khóa
             }
 
-            // Gọi hàm Transactional độc lập bên trong
-            return executeConfirmBookingInsideTransaction(
-                    booking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
+            // mở giao dịch DB bên trong khóa -> lưu DB xong hẵn mới thoát ra nhả khóa
+            return transactionTemplate.execute(status -> {
+                // Bước 1 : Kiểm tra lại lần 2 xem mã giao dịch VNPAY này đã ược lưu trước đó chưa
+                if (paymentRepository.existsByPaymentCodeAndDeletedFalse(paymentCode))
+                {
+                    log.info("[VnPay IPN] Giao dịch {} đã được luồng khác xác nhận rồi. Bỏ qua!", paymentCode);
+                    return VnPayConfirmOutcome.ALREADY_CONFIRMED;
+                }
 
-        } catch (InterruptedException e) {
+                // Bước 2 Đọc lại thông tin đơn hàng mới nhất từ DB sau khi đã giữ được khóa
+                Booking freshBooking = bookingRepository.findByIdWithItems(booking.getId())
+                        .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
+
+                // nếu hàm khác xac nhận chờ đơn rồi thì dừng luôn
+                if (freshBooking.getStatus() == BookingStatus.CONFIRMED)
+                {
+                    return VnPayConfirmOutcome.ALREADY_CONFIRMED;
+                }
+
+                // Nếu đơn hàng bị hủy do hết giờ giữ chổ ngay trước khi khách thanh toán -> ghi nhận tiền và tạo lệnh hoàn tiền
+                if (freshBooking.getStatus() == BookingStatus.CANCELLED)
+                {
+                    recordSuccessfulPayment(freshBooking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
+                    triggerAutoRefund(freshBooking, paidAmount, vnpTransactionNo, "Đơn hàng đã bị hủy do quá hạn thanh toán");
+                    return VnPayConfirmOutcome.CANCELLED_BY_EXPIRATION;
+                }
+
+                // Bước 3 : Kiểm tra lại số phòng trống thực tế lần cuối cho từng hạng phòng đơn
+                List<BookingStatus> activeStatuses = List.of(BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN);
+                Map<String, Long> requiredRoomPerType = freshBooking.getItems().stream().collect(Collectors.groupingBy(BookingItem::getRoomTypeId, Collectors.counting()));
+                for (Map.Entry<String, Long> entry : requiredRoomPerType.entrySet()) {
+                    String roomTypeId = entry.getKey(); //
+                    long requiredCount = entry.getValue(); // số phòng đơn này cần
+
+                    long totalPhysical = roomRepository.countByRoomTypeIdAndActiveTrueAndDeletedFalse(roomTypeId); // tổng số phòng có sẵn
+                    long bookedCount = bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(roomTypeId, activeStatuses, freshBooking.getCheckInDate(), freshBooking.getCheckOutDate()); // số phòng đã có khách chốt
+
+                    // số phòng còn trống = Tổng số phòng vật lý - số phòng đã có khách đặt
+                    long available = totalPhysical - bookedCount;
+
+                    // nếu không đủ phòng -> hủy đơn và tạo hoàn tiền tự động
+                    if (available < requiredCount) {
+                        log.error("CRITICAL: Đơn {} đã trả tiền nhưng hạng phòng {} hết phòng (còn {}, cần {})!",
+                                freshBooking.getBookingCode(), roomTypeId, available, requiredCount);
+                        recordSuccessfulPayment(freshBooking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
+                        triggerAutoRefund(freshBooking, paidAmount, vnpTransactionNo, "hết phòng trống thực tế ");
+                        freshBooking.setStatus(BookingStatus.CANCELLED);
+                        freshBooking.setCancelledAt(Instant.now());
+                        freshBooking.setCancelReason("Hết phòng - Hệ thống đã tự động hoàn tền giao dịch" + vnpTransactionNo);
+                        bookingRepository.save(freshBooking);
+                        return VnPayConfirmOutcome.CANCELLED_OUT_OF_ROOM;
+                    }
+                }
+
+                // BƯớc 4 : Đủ phòng Lưu giao dịch thanh toán thành công và chuyển đơn sang đã xác nhật (không hoàn tiền)
+                recordSuccessfulPayment(freshBooking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
+                freshBooking.setStatus(BookingStatus.CONFIRMED);
+                bookingRepository.save(freshBooking);
+                log.info("[VnPay IPN] Xác nhận đơn hàng thành công: {} -> CONFIRMED", freshBooking.getBookingCode());
+                return VnPayConfirmOutcome.CONFIRMED;
+            });
+        }
+        catch (InterruptedException e)
+        {
             Thread.currentThread().interrupt();
-            log.error("[VnPay IPN] Lỗi gián đoạn khi nhận khóa phòng: {}", e.getMessage());
-            return VnPayIpnResponse.unknownError("Interrupted");
-        } finally {
-            if (multiLock.isHeldByCurrentThread()) {
+            log.error("[VnPay IPN] Luồng bị ngắt trong lúc chờ lấy khóa phòng: {}", e.getMessage());
+            return VnPayConfirmOutcome.LOCK_FAILED;
+        }
+        finally
+        {
+            // nhả khóa an toàn sau khi giao dịch DB đã lưu hoàn tất
+            if (multiLock.isHeldByCurrentThread())
+            {
                 multiLock.unlock();
             }
         }
     }
 
-    /**
-     * Tầng lưu DB: Lưu Payment, cập nhật Booking sang CONFIRMED và hủy đếm lùi
-     */
-    @Transactional
-    public VnPayIpnResponse executeConfirmBookingInsideTransaction(
-            Booking booking, BigDecimal paidAmount, PaymentType paymentType,
-            String vnpTxnRef, String vnpTransactionNo, String bankCode // <-- vnpTxnRef lại đứng trước!
-    ) {
-        // 1. Kiểm tra lại quỹ phòng trống thực tế lần cuối
-        List<BookingStatus> activeStatuses = List.of(BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN);
-        Map<String, Long> requiredRoomsPerType = booking.getItems().stream()
-                .collect(Collectors.groupingBy(BookingItem::getRoomTypeId, Collectors.counting()));
-        for (Map.Entry<String, Long> entry : requiredRoomsPerType.entrySet())
-        {
-            String roomTypeId = entry.getKey();
-            long requiredCount = entry.getValue();
-
-            long totalPhysical = roomRepository.countByRoomTypeIdAndActiveTrueAndDeletedFalse(roomTypeId);
-
-            long bookedCount = bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(
-                    roomTypeId, activeStatuses, booking.getCheckInDate(), booking.getCheckOutDate()
-            );
-
-            // Phòng trống còn lại = Tổng phòng vật lý - Số phòng đã được đặt trước đó
-            long available = totalPhysical - requiredCount;
-
-            // Chặn Overbooking: Nếu số phòng trống ít hơn số phòng đơn này cần
-            if (available < requiredCount)
-            {
-                log.error("CRITICAL: Đơn {} thanh toán thành công nhưng hạng phòng {} không đủ phòng (còn {}, cần {})!",
-                        booking.getBookingCode(), roomTypeId, available, requiredCount);
-                // Chuyển sang xử lý hoàn tiền (Auto Refund Flow)
-                recordSuccessfulPayment(booking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
-                booking.setStatus(BookingStatus.CANCELLED);
-                booking.setCancelReason("Hết phòng - Hệ thống sẽ tự động hoàn tiền giao dịch " + vnpTransactionNo);
-                bookingRepository.save(booking);
-                return VnPayIpnResponse.success();
-            }
-        }
-
-        // 2. Ghi nhận bản ghi thanh toán thành công
-        recordSuccessfulPayment(booking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
-
-        // 2. TỰ ĐỘNG TẠO LỆNH HOÀN TIỀN PENDING TRONG DATABASE
-        triggerAutoRefund(booking, paidAmount, vnpTransactionNo, "hết phòng trống thực tế");
-
-        // 3. Đổi trạng thái Booking sang CONFIRMED
-        booking.setStatus(BookingStatus.CONFIRMED);
-        bookingRepository.save(booking);
-
-        log.info(" [VnPay IPN] Hoàn tất xác nhận đơn hàng: {}. Trạng thái -> CONFIRMED", booking.getBookingCode());
-        return VnPayIpnResponse.success(); // Trả mã 00: Confirm Success
-    }
 
     @Override
+    // Tắt giao dịch DB ở tầng ngoài để lấy khóa Redis trước, giống processVnPayIpn
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VnPayCallbackResponse processVnPayReturn(Map<String, String> vnpParams) {
         log.info("[VnPay Return] Khách hàng quay về từ trình duyệt VNPAY: {}", vnpParams);
         VnPayExecutionResult result = processVnPayPaymentCore(vnpParams);
@@ -935,13 +954,13 @@ public class BillingServiceImpl implements BillingService {
         // 4.2. XỬ LÝ THANH TOÁN TẤT TOÁN SỐ DƯ (SETTLEMENT)
         if (currentPaymentType == PaymentType.SETTLEMENT) {
             if (!BillingConstants.VNP_CODE_SUCCESS.equals(vnpResponseCode)) {
-                recordFailedPayment(booking, paidAmount, PaymentType.SETTLEMENT, vnpTxnRef, vnpResponseCode);
+                transactionTemplate.executeWithoutResult(s -> recordFailedPayment(booking, paidAmount, PaymentType.SETTLEMENT, vnpTxnRef, vnpResponseCode));
                 return new VnPayExecutionResult(false, vnpResponseCode,
                         getFriendlyVnPayErrorMessage(vnpResponseCode),
                         bookingCode, vnpTransactionNo, paidAmount, bankCode, false);
             }
             // Thanh toán số dư thành công: Lưu Payment COMPLETED, không cần chạy lại Redisson Lock phòng
-            recordSuccessfulPayment(booking, paidAmount, PaymentType.SETTLEMENT, vnpTxnRef, vnpTransactionNo, bankCode);
+            transactionTemplate.executeWithoutResult(s -> recordFailedPayment(booking, paidAmount, PaymentType.SETTLEMENT, vnpTxnRef, vnpResponseCode));
             log.info("🎉 [VnPay IPN] Đã tất toán số dư nợ thành công cho đơn: {}. Số tiền: {} VNĐ", bookingCode, paidAmount);
             return new VnPayExecutionResult(true, BillingConstants.VNP_CODE_SUCCESS,
                     "Thanh toán số dư thành công! Hóa đơn đã được tất toán.",
@@ -961,10 +980,10 @@ public class BillingServiceImpl implements BillingService {
             if (BillingConstants.VNP_CODE_SUCCESS.equals(vnpResponseCode)) {
                 PaymentType type = (booking.getTotalAmount() != null && paidAmount.compareTo(booking.getTotalAmount()) == 0)
                         ? PaymentType.FULL_PAYMENT : PaymentType.DEPOSIT;
-                recordSuccessfulPayment(booking, paidAmount, type, vnpTxnRef, vnpTransactionNo, bankCode);
-                triggerAutoRefund(booking, paidAmount, vnpTransactionNo, "đơn hàng đã bị hủy do quá hạn thanh toán");
-                booking.setCancelReason("Đơn đã bị hủy trước khi nhận thanh toán - Hệ thống sẽ tự động hoàn tiền giao dịch " + vnpTransactionNo);
-                bookingRepository.save(booking);
+                transactionTemplate.executeWithoutResult(s -> {
+                    recordSuccessfulPayment(booking, paidAmount, type, vnpTxnRef, vnpTransactionNo, bankCode);
+                    triggerAutoRefund(booking, paidAmount, vnpTransactionNo, "Đơn hàng đã hủy do quá hạn thanh toán");
+                });
                 return new VnPayExecutionResult(false, BillingConstants.VNP_CODE_UNKNOWN_ERROR,
                         "Đơn đặt phòng đã bị hủy do quá thời gian thanh toán. Hệ thống sẽ hoàn lại số tiền giao dịch " + vnpTransactionNo,
                         bookingCode, vnpTransactionNo, paidAmount, bankCode, true);
@@ -975,7 +994,7 @@ public class BillingServiceImpl implements BillingService {
         }
         // 4.5. Chặn các trạng thái không hợp lệ khác (CHECKED_OUT, NO_SHOW...)
         if (booking.getStatus() != BookingStatus.PENDING) {
-            log.error("❌ [VnPay Core] Đơn hàng {} ở trạng thái không thể nhận thanh toán cọc: {}",
+            log.error(" [VnPay Core] Đơn hàng {} ở trạng thái không thể nhận thanh toán cọc: {}",
                     bookingCode, booking.getStatus());
             return new VnPayExecutionResult(false, BillingConstants.VNP_CODE_UNKNOWN_ERROR,
                     "Trạng thái đơn hàng không hợp lệ để nhận thanh toán cọc: " + booking.getStatus(),
@@ -1009,9 +1028,10 @@ public class BillingServiceImpl implements BillingService {
         // 6. Xử lý khi khách hủy hoặc quẹt thẻ lỗi trên VNPay
         if (!BillingConstants.VNP_CODE_SUCCESS.equals(vnpResponseCode))
         {
-            log.warn("⚠️ [VnPay Core] Giao dịch không thành công từ phía VNPay. Mã lỗi: {}", vnpResponseCode);
+            log.warn(" [VnPay Core] Giao dịch không thành công từ phía VNPay. Mã lỗi: {}", vnpResponseCode);
             PaymentType failPaymentType = isTotalMatch ? PaymentType.FULL_PAYMENT : PaymentType.DEPOSIT;
-            recordFailedPayment(booking, paidAmount, failPaymentType, vnpTxnRef, vnpResponseCode);
+            // mở giao dịch để lưu lịch sử thanh toán
+            transactionTemplate.executeWithoutResult(s -> recordFailedPayment(booking, paidAmount, failPaymentType, vnpTxnRef, vnpResponseCode));
             return new VnPayExecutionResult(false, vnpResponseCode,
                     getFriendlyVnPayErrorMessage(vnpResponseCode),
                     bookingCode,
@@ -1022,18 +1042,43 @@ public class BillingServiceImpl implements BillingService {
 
         // 7. Thanh toán thành công -> Chốt phòng có Lock phân tán
         PaymentType paymentType = isTotalMatch ? PaymentType.FULL_PAYMENT : PaymentType.DEPOSIT;
-        executeSuccessfulPaymentInsideLock(booking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
 
-        // Kiểm tra xem lúc giữ phòng có bị khách khác mua trước (hết phòng) hay không
-        if (booking.getStatus() == BookingStatus.CANCELLED)
+        // hứng kết quả thực tế sau khi chạy xong trong Lock và Transaction
+        VnPayConfirmOutcome outcome = executeSuccessfulPaymentInsideLock(booking, paidAmount, paymentType, vnpTxnRef, vnpTransactionNo, bankCode);
+        // trả kê quả tương ứng với từng trường hợp
+        return switch (outcome)
         {
-            log.error("CRITICAL: Đơn {} thanh toán thành công nhưng bị hết phòng!", bookingCode);
-            return new VnPayExecutionResult(false, BillingConstants.VNP_CODE_UNKNOWN_ERROR,
+            // trường hợp 1 : Đủ phòng , chốt ơn thành công
+            case CONFIRMED -> new VnPayExecutionResult(
+                    true, BillingConstants.VNP_CODE_SUCCESS,
+                    "Thanh toán thành công, đơn đặt phòng được xác nhận", bookingCode, vnpTransactionNo, paidAmount, bankCode, false
+            );
+
+            // trường hợp 2 : Luồng khác (IPN hoặc Return) vừa chốt đơn này trước đó rồi
+            case ALREADY_CONFIRMED -> new VnPayExecutionResult(
+                    true, BillingConstants.VNP_CODE_ALREADY_CONFIRMED,
+                    "Giao dịch đã được xác nhận trước đó.",
+                    bookingCode, vnpTransactionNo, paidAmount, bankCode, false);
+
+            // Trường hợp 3: Đã trừ tiền nhưng hết phòng -> Báo lỗi cho khách (false), nhưng vẫn trả mã "00" cho VNPAY đỡ gọi lại
+            case CANCELLED_OUT_OF_ROOM -> new VnPayExecutionResult(
+                    false, BillingConstants.VNP_CODE_SUCCESS,
                     "Rất tiếc! Phòng đã được thanh toán bởi khách khác trong thời gian bạn giao dịch. Hệ thống sẽ tự động hoàn tiền giao dịch " + vnpTransactionNo,
                     bookingCode, vnpTransactionNo, paidAmount, bankCode, true);
-        }
-        return new VnPayExecutionResult(true, BillingConstants.VNP_CODE_SUCCESS, "Thanh toán thành công! Đơn đặt phòng của quý khách đã được xác nhận.",
-                bookingCode, vnpTransactionNo, paidAmount, bankCode, false);
+
+            // Trường hợp 4: Đơn vừa bị hủy quá hạn 5 phút ngay lúc khách thanh toán -> Tạo lệnh hoàn tiền
+            case CANCELLED_BY_EXPIRATION -> new VnPayExecutionResult(
+                    false, BillingConstants.VNP_CODE_SUCCESS,
+                    "Đơn đặt phòng đã bị hủy do quá thời gian thanh toán. Hệ thống sẽ tự động hoàn tiền giao dịch " + vnpTransactionNo,
+                    bookingCode, vnpTransactionNo, paidAmount, bankCode, true);
+
+            // Trường hợp 5: Không xin được khóa Redis sau 5 giây -> Báo VNPAY thử gọi lại sau
+            case LOCK_FAILED -> new VnPayExecutionResult(
+                    false, BillingConstants.VNP_CODE_UNKNOWN_ERROR,
+                    "Hệ thống đang xử lý đồng thời, vui lòng thử lại sau giây lát.",
+                    bookingCode, vnpTransactionNo, paidAmount, bankCode, false);
+
+        };
     }
 
     private void recordSuccessfulPayment(Booking booking,

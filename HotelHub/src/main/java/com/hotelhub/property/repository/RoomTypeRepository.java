@@ -66,6 +66,11 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
     Optional<RoomType> findByIdWithAmenities(@Param("id") String id);
 
     /**
+     * Lấy toàn bộ danh sách loại phòng chưa xóa
+     */
+    List<RoomType> findAllByDeletedFalse();
+
+    /**
      * Phân trang quản trị Admin
      */
     Page<RoomType> findAllByDeletedFalse(Pageable pageable);
