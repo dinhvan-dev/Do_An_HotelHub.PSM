@@ -1,10 +1,13 @@
 package com.hotelhub.report.service;
 
-import com.hotelhub.billing.enums.PaymentStatus;
+import com.hotelhub.billing.domain.Payment;
 import com.hotelhub.billing.enums.PaymentType;
 import com.hotelhub.billing.repository.PaymentRepository;
+import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.repository.BookingRepository;
+import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
 import com.hotelhub.report.dto.response.DailyRevenueResponse;
@@ -21,6 +24,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -43,65 +47,51 @@ public class ReportService {
     // =========================================================================
 
     /**
-     * Tính toán tất cả chỉ số KPI quan trọng:
-     * ADR, RevPAR, Occupancy Rate, Total Revenue, Bookings.
-     *
-     * @param days Số ngày nhìn lại (mặc định 30 ngày gần nhất)
+     * Tính toán tất cả chỉ số KPI quan trọng (ADR, RevPAR, Occupancy Rate, Total Revenue, Bookings)
+     * với số lượng truy vấn SQL tối giản (không gọi findAll() toàn bảng).
      */
     public RevenueMetricsResponse getOverviewMetrics(int days) {
+        int safeDays = Math.max(1, days);
         LocalDate today = LocalDate.now(ZONE_VN);
-        LocalDate fromDate = today.minusDays(days);
+        LocalDate fromDate = today.minusDays(safeDays);
+        LocalDate prevFromDate = fromDate.minusDays(safeDays);
+
+        Instant prevFromInstant = prevFromDate.atStartOfDay(ZONE_VN).toInstant();
         Instant fromInstant = fromDate.atStartOfDay(ZONE_VN).toInstant();
         Instant toInstant = today.plusDays(1).atStartOfDay(ZONE_VN).toInstant();
 
-        // --- Doanh thu thực thu trong kỳ ---
-        BigDecimal totalRevenue = calcNetRevenue(fromInstant, toInstant);
-
-        // --- Doanh thu kỳ trước (so sánh tăng trưởng) ---
-        Instant prevFromInstant = fromDate.minusDays(days).atStartOfDay(ZONE_VN).toInstant();
-        BigDecimal prevRevenue = calcNetRevenue(prevFromInstant, fromInstant);
+        // 1 query lấy toàn bộ giao dịch hoàn tất cho cả kỳ hiện tại lẫn kỳ trước
+        List<Payment> periodPayments = paymentRepository.findShiftPayments(prevFromInstant, toInstant, null);
+        BigDecimal totalRevenue = sumNetPaymentsInRange(periodPayments, fromInstant, toInstant);
+        BigDecimal prevRevenue = sumNetPaymentsInRange(periodPayments, prevFromInstant, fromInstant);
         Double revenueGrowth = calcGrowthPercent(prevRevenue, totalRevenue);
 
-        // --- Tổng số đêm đã bán & ADR từ booking_items ---
-        long[] nightsAndRooms = calcNightsAndRoomsSold(fromDate, today);
-        long totalNightsSold = nightsAndRooms[0];
+        // 1 query duy nhất lấy các đơn đặt phòng hoạt động giao thoa trong cả 2 kỳ (kèm items)
+        List<Booking> overlappingBookings = bookingRepository.findActiveBookingsOverlapping(prevFromDate, today.plusDays(1));
+        long totalNightsSold = countRoomNightsInRange(overlappingBookings, fromDate, today);
+        long prevNightsSold = countRoomNightsInRange(overlappingBookings, prevFromDate, fromDate);
 
         BigDecimal adr = BigDecimal.ZERO;
         if (totalNightsSold > 0 && totalRevenue.compareTo(BigDecimal.ZERO) > 0) {
             adr = totalRevenue.divide(BigDecimal.valueOf(totalNightsSold), 0, RoundingMode.HALF_UP);
         }
 
-        // --- Tỷ lệ lấp đầy ---
         long totalRooms = roomRepository.countByDeletedFalse();
         double occupancyRate = 0.0;
-        if (totalRooms > 0 && days > 0) {
-            // Số phòng-đêm khả dụng = tổng phòng × số ngày
-            long availableRoomNights = totalRooms * days;
-            occupancyRate = Math.min(100.0,
-                    (double) totalNightsSold / availableRoomNights * 100.0);
-        }
-
-        // --- Kỳ trước: occupancy ---
-        long[] prevNightsRooms = calcNightsAndRoomsSold(fromDate.minusDays(days), fromDate);
         double prevOccupancy = 0.0;
-        if (totalRooms > 0 && days > 0) {
-            prevOccupancy = Math.min(100.0,
-                    (double) prevNightsRooms[0] / (totalRooms * days) * 100.0);
+        if (totalRooms > 0) {
+            long availableRoomNights = totalRooms * safeDays;
+            occupancyRate = Math.min(100.0, (double) totalNightsSold / availableRoomNights * 100.0);
+            prevOccupancy = Math.min(100.0, (double) prevNightsSold / availableRoomNights * 100.0);
         }
-        Double occupancyGrowth = prevOccupancy == 0.0 ? null
-                : (occupancyRate - prevOccupancy);
+        Double occupancyGrowth = prevOccupancy == 0.0 ? null : round2(occupancyRate - prevOccupancy);
 
-        // --- RevPAR = ADR × occupancyRate/100 ---
         BigDecimal revPar = adr.multiply(BigDecimal.valueOf(occupancyRate / 100.0))
                 .setScale(0, RoundingMode.HALF_UP);
 
-        // --- Thống kê đơn hàng ---
-        long totalBookings = bookingRepository.count();
-        long cancelledBookings = bookingRepository
-                .findAll()
-                .stream()
-                .filter(b -> BookingStatus.CANCELLED.equals(b.getStatus()))
-                .count();
+        // Đếm trực tiếp dưới DB, loại trừ bản ghi đã xóa mềm (deleted = true)
+        long totalBookings = bookingRepository.countByDeletedFalse();
+        long cancelledBookings = bookingRepository.countByStatusAndDeletedFalse(BookingStatus.CANCELLED);
 
         return RevenueMetricsResponse.builder()
                 .totalRevenue(totalRevenue)
@@ -110,8 +100,8 @@ public class ReportService {
                 .revPar(revPar)
                 .totalBookings(totalBookings)
                 .cancelledBookings(cancelledBookings)
-                .revenueGrowth(revenueGrowth)
-                .occupancyGrowth(occupancyGrowth != null ? round2(occupancyGrowth) : null)
+                .revenueGrowth(revenueGrowth != null ? round2(revenueGrowth) : null)
+                .occupancyGrowth(occupancyGrowth)
                 .build();
     }
 
@@ -120,31 +110,49 @@ public class ReportService {
     // =========================================================================
 
     /**
-     * Trả về mảng doanh thu + công suất theo từng ngày trong khoảng thời gian.
-     *
-     * @param days Số ngày nhìn lại
+     * Trả về mảng doanh thu + công suất theo từng ngày bằng đúng 2 truy vấn DB tổng (Zero loop queries).
      */
     public List<DailyRevenueResponse> getDailyReport(int days) {
+        int safeDays = Math.max(1, days);
         LocalDate today = LocalDate.now(ZONE_VN);
-        LocalDate fromDate = today.minusDays(days - 1);
+        LocalDate fromDate = today.minusDays(safeDays - 1);
         long totalRooms = Math.max(1, roomRepository.countByDeletedFalse());
 
-        List<DailyRevenueResponse> result = new ArrayList<>();
+        Instant fromInstant = fromDate.atStartOfDay(ZONE_VN).toInstant();
+        Instant toInstant = today.plusDays(1).atStartOfDay(ZONE_VN).toInstant();
 
+        // 1 query gom doanh thu theo từng ngày (múi giờ Việt Nam)
+        Map<LocalDate, BigDecimal> revenueByDate = new HashMap<>();
+        for (Payment p : paymentRepository.findShiftPayments(fromInstant, toInstant, null)) {
+            if (p.getCreatedAt() == null) continue;
+            LocalDate payDate = p.getCreatedAt().atZone(ZONE_VN).toLocalDate();
+            BigDecimal delta = PaymentType.REFUND.equals(p.getPaymentType())
+                    ? p.getAmount().negate()
+                    : p.getAmount();
+            revenueByDate.merge(payDate, delta, BigDecimal::add);
+        }
+
+        // 1 query tải toàn bộ đơn giao thoa trong khoảng ngày báo cáo
+        List<Booking> overlappingBookings = bookingRepository.findActiveBookingsOverlapping(fromDate, today.plusDays(1));
+
+        List<DailyRevenueResponse> result = new ArrayList<>(safeDays);
         for (LocalDate date = fromDate; !date.isAfter(today); date = date.plusDays(1)) {
-            Instant dayStart = date.atStartOfDay(ZONE_VN).toInstant();
-            Instant dayEnd   = date.plusDays(1).atStartOfDay(ZONE_VN).toInstant();
+            final LocalDate targetDate = date;
+            BigDecimal dayRevenue = revenueByDate.getOrDefault(targetDate, BigDecimal.ZERO).max(BigDecimal.ZERO);
 
-            // Doanh thu trong ngày
-            BigDecimal dayRevenue = calcNetRevenue(dayStart, dayEnd);
-
-            // Số phòng đã bán trong ngày
-            long roomsSold = calcNightsAndRoomsSoldForDay(date);
+            long roomsSold = overlappingBookings.stream()
+                    .filter(b -> b.getCheckInDate() != null
+                            && b.getCheckOutDate() != null
+                            && !b.getCheckInDate().isAfter(targetDate)
+                            && b.getCheckOutDate().isAfter(targetDate))
+                    .flatMap(b -> b.getItems().stream())
+                    .filter(bi -> !bi.isDeleted())
+                    .count();
 
             double occupancy = Math.min(100.0, (double) roomsSold / totalRooms * 100.0);
 
             result.add(DailyRevenueResponse.builder()
-                    .date(date.format(DATE_FMT))
+                    .date(targetDate.format(DATE_FMT))
                     .revenue(dayRevenue)
                     .occupancyRate(round2(occupancy))
                     .roomsSold(roomsSold)
@@ -159,37 +167,48 @@ public class ReportService {
     // =========================================================================
 
     /**
-     * Phân bổ doanh thu + số đêm đã bán theo từng hạng phòng.
+     * Phân bổ doanh thu + số đêm đã bán theo từng loại phòng (1 query gom Booking + 1 query RoomType).
      */
     public List<RoomTypeRevenueResponse> getRevenueByRoomType() {
-        // Lấy tất cả booking_items từ các đơn không bị xóa (trừ CANCELLED)
-        List<Object[]> raw = roomTypeRepository.findAllByDeletedFalse()
-                .stream()
+        List<Booking> activeBookings = bookingRepository.findAllActiveNonCancelledWithItems();
+
+        Map<String, BigDecimal> revenueByRoomType = new HashMap<>();
+        Map<String, Long> nightsByRoomType = new HashMap<>();
+
+        for (Booking b : activeBookings) {
+            long nights = (b.getCheckInDate() != null && b.getCheckOutDate() != null)
+                    ? Math.max(0, ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()))
+                    : 0;
+            for (BookingItem bi : b.getItems()) {
+                if (bi.isDeleted() || bi.getRoomTypeId() == null) continue;
+                BigDecimal subtotal = bi.getSubtotal() != null ? bi.getSubtotal() : BigDecimal.ZERO;
+                revenueByRoomType.merge(bi.getRoomTypeId(), subtotal, BigDecimal::add);
+                nightsByRoomType.merge(bi.getRoomTypeId(), nights, Long::sum);
+            }
+        }
+
+        List<RoomType> roomTypes = roomTypeRepository.findAllByDeletedFalse();
+        List<Object[]> raw = roomTypes.stream()
                 .map(rt -> {
-                    // Tính tổng subtotal của tất cả booking_items thuộc hạng phòng này
-                    BigDecimal revenue = calcRevenueByRoomType(rt.getRoomTypeId());
-                    long nights = calcNightsSoldByRoomType(rt.getRoomTypeId());
+                    BigDecimal revenue = revenueByRoomType.getOrDefault(rt.getRoomTypeId(), BigDecimal.ZERO);
+                    long nights = nightsByRoomType.getOrDefault(rt.getRoomTypeId(), 0L);
                     return new Object[]{rt, revenue, nights};
                 })
-                .filter(arr -> ((BigDecimal) arr[1]).compareTo(BigDecimal.ZERO) > 0
-                        || (long) arr[2] > 0)
-                .sorted(Comparator.comparing(arr -> ((BigDecimal) arr[1]),
-                        Comparator.reverseOrder()))
+                .filter(arr -> ((BigDecimal) arr[1]).compareTo(BigDecimal.ZERO) > 0 || (long) arr[2] > 0)
+                .sorted(Comparator.comparing(arr -> (BigDecimal) arr[1], Comparator.reverseOrder()))
                 .collect(Collectors.toList());
 
-        // Tổng doanh thu toàn khách sạn để tính %
         BigDecimal grandTotal = raw.stream()
                 .map(arr -> (BigDecimal) arr[1])
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return raw.stream().map(arr -> {
-            var rt = (com.hotelhub.property.domain.RoomType) arr[0];
+            RoomType rt = (RoomType) arr[0];
             BigDecimal revenue = (BigDecimal) arr[1];
             long nights = (long) arr[2];
 
             double share = grandTotal.compareTo(BigDecimal.ZERO) == 0 ? 0.0
-                    : revenue.divide(grandTotal, 4, RoundingMode.HALF_UP)
-                             .doubleValue() * 100.0;
+                    : revenue.divide(grandTotal, 4, RoundingMode.HALF_UP).doubleValue() * 100.0;
 
             return RoomTypeRevenueResponse.builder()
                     .roomTypeId(rt.getRoomTypeId())
@@ -206,12 +225,11 @@ public class ReportService {
     // PRIVATE HELPERS
     // =========================================================================
 
-    /**
-     * Tổng doanh thu thực thu (đã trừ hoàn tiền) trong khoảng thời gian.
-     */
-    private BigDecimal calcNetRevenue(Instant from, Instant to) {
-        return paymentRepository.findShiftPayments(from, to, null)
-                .stream()
+    private BigDecimal sumNetPaymentsInRange(List<Payment> payments, Instant from, Instant to) {
+        return payments.stream()
+                .filter(p -> p.getCreatedAt() != null
+                        && !p.getCreatedAt().isBefore(from)
+                        && p.getCreatedAt().isBefore(to))
                 .map(p -> PaymentType.REFUND.equals(p.getPaymentType())
                         ? p.getAmount().negate()
                         : p.getAmount())
@@ -219,75 +237,20 @@ public class ReportService {
                 .max(BigDecimal.ZERO);
     }
 
-    /**
-     * Tổng số phòng-đêm đã bán trong khoảng [fromDate, toDate).
-     * [0] = tổng đêm, [1] = số phòng riêng biệt (unused, reserved for future)
-     */
-    private long[] calcNightsAndRoomsSold(LocalDate fromDate, LocalDate toDate) {
-        List<com.hotelhub.booking.domain.Booking> bookings = bookingRepository.findAll()
-                .stream()
-                .filter(b -> !b.isDeleted()
-                        && !BookingStatus.CANCELLED.equals(b.getStatus())
-                        && b.getCheckInDate() != null
+    private long countRoomNightsInRange(List<Booking> bookings, LocalDate fromDate, LocalDate toDate) {
+        return bookings.stream()
+                .filter(b -> b.getCheckInDate() != null
                         && b.getCheckOutDate() != null
                         && b.getCheckInDate().isBefore(toDate)
                         && b.getCheckOutDate().isAfter(fromDate))
-                .toList();
-
-        long totalNights = bookings.stream()
                 .flatMap(b -> b.getItems().stream())
                 .filter(bi -> !bi.isDeleted())
                 .mapToLong(bi -> {
-                    // Clip đêm trong đúng khoảng báo cáo
                     LocalDate start = bi.getBooking().getCheckInDate().isBefore(fromDate)
                             ? fromDate : bi.getBooking().getCheckInDate();
                     LocalDate end = bi.getBooking().getCheckOutDate().isAfter(toDate)
                             ? toDate : bi.getBooking().getCheckOutDate();
-                    return Math.max(0, start.until(end, java.time.temporal.ChronoUnit.DAYS));
-                })
-                .sum();
-
-        return new long[]{totalNights, bookings.size()};
-    }
-
-    /** Đếm số phòng đang được ở trong 1 ngày cụ thể. */
-    private long calcNightsAndRoomsSoldForDay(LocalDate date) {
-        return bookingRepository.findAll()
-                .stream()
-                .filter(b -> !b.isDeleted()
-                        && !BookingStatus.CANCELLED.equals(b.getStatus())
-                        && b.getCheckInDate() != null
-                        && !b.getCheckInDate().isAfter(date)
-                        && b.getCheckOutDate() != null
-                        && b.getCheckOutDate().isAfter(date))
-                .flatMap(b -> b.getItems().stream())
-                .filter(bi -> !bi.isDeleted())
-                .count();
-    }
-
-    /** Tổng subtotal các booking_item của 1 hạng phòng (không bị hủy). */
-    private BigDecimal calcRevenueByRoomType(String roomTypeId) {
-        return bookingRepository.findAll()
-                .stream()
-                .filter(b -> !b.isDeleted() && !BookingStatus.CANCELLED.equals(b.getStatus()))
-                .flatMap(b -> b.getItems().stream())
-                .filter(bi -> !bi.isDeleted() && roomTypeId.equals(bi.getRoomTypeId()))
-                .map(bi -> bi.getSubtotal() != null ? bi.getSubtotal() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    /** Tổng số đêm đã bán của 1 hạng phòng (không bị hủy). */
-    private long calcNightsSoldByRoomType(String roomTypeId) {
-        return bookingRepository.findAll()
-                .stream()
-                .filter(b -> !b.isDeleted() && !BookingStatus.CANCELLED.equals(b.getStatus())
-                        && b.getCheckInDate() != null && b.getCheckOutDate() != null)
-                .flatMap(b -> b.getItems().stream())
-                .filter(bi -> !bi.isDeleted() && roomTypeId.equals(bi.getRoomTypeId()))
-                .mapToLong(bi -> {
-                    LocalDate ci = bi.getBooking().getCheckInDate();
-                    LocalDate co = bi.getBooking().getCheckOutDate();
-                    return Math.max(0, ci.until(co, java.time.temporal.ChronoUnit.DAYS));
+                    return Math.max(0, ChronoUnit.DAYS.between(start, end));
                 })
                 .sum();
     }
@@ -301,9 +264,5 @@ public class ReportService {
 
     private double round2(double value) {
         return Math.round(value * 100.0) / 100.0;
-    }
-
-    private BigDecimal max(BigDecimal a, BigDecimal b) {
-        return a.compareTo(b) >= 0 ? a : b;
     }
 }

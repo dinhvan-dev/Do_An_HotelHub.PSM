@@ -2,10 +2,6 @@ package com.hotelhub.property.domain;
 
 import lombok.Getter;
 
-/**
- * Trạng thái vận hành của căn lưu trú vật lý (Villa/Bungalow/Phòng).
- * Các quy tắc chuyển đổi trạng thái sẽ được kiểm tra linh hoạt tại Service theo quyền hạn người dùng.
- */
 @Getter
 public enum RoomStatus {
 

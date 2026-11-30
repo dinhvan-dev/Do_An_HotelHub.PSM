@@ -2,12 +2,14 @@ package com.hotelhub.booking.service;
 
 import com.hotelhub.billing.constant.BillingConstants;
 import com.hotelhub.billing.repository.PaymentRepository;
-import com.hotelhub.billing.service.BillingServiceImpl;
+import com.hotelhub.billing.service.BillingService;
 import com.hotelhub.booking.config.BookingKafkaConfig;
 import com.hotelhub.booking.domain.*;
 import com.hotelhub.booking.dto.request.*;
 import com.hotelhub.booking.dto.response.*;
+import com.hotelhub.booking.event.BookingCancelledEvent;
 import com.hotelhub.booking.event.BookingCheckedInEvent;
+import com.hotelhub.booking.event.BookingCheckedOutEvent;
 import com.hotelhub.booking.event.BookingCreatedEvent;
 import com.hotelhub.booking.exception.BookingErrorCode;
 import com.hotelhub.booking.mapper.BookingMapper;
@@ -46,6 +48,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -73,7 +77,7 @@ public class BookingServiceImpl implements BookingService {
     private final BookingMapper bookingMapper;
     private final PropertyMapper propertyMapper;
     private final BookingStateValidator stateValidator;
-    private final BillingServiceImpl billingServiceImpl;
+    private final BillingService billingService;
     private final PaymentRepository paymentRepository;
     private final RoomAutoAssigner roomAutoAssigner;
     private final RedissonClient redissonClient;
@@ -185,6 +189,18 @@ public class BookingServiceImpl implements BookingService {
                     throw new BusinessException(GuestErrorCode.GUEST_IS_BLACKLISTED);
                 }
 
+                // Chống spam giữ phòng 0 đồng cho luồng khách tự đặt thanh toán tại khách sạn
+                if (isGuestSelfService && !payDepositOnline) {
+                    long activeGuestBookings = bookingRepository.countByGuestIdAndStatusInAndDeletedFalse(
+                            guest.getId(), List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED));
+                    if (activeGuestBookings >= 3) {
+                        throw new BusinessException(
+                                com.hotelhub.common.exception.CommonErrorCode.INVALID_REQUEST,
+                                "Bạn đang có quá nhiều đơn đặt phòng chưa hoàn tất (tối đa 3 đơn hoạt động cùng lúc). Vui lòng hoàn tất hoặc hủy đơn cũ trước khi đặt thêm."
+                        );
+                    }
+                }
+
                 long nights = ChronoUnit.DAYS.between(checkInDate, checkOutDate);
                 if (nights <= 0) {
                     throw new BusinessException(BookingErrorCode.INVALID_BOOKING_DATES);
@@ -229,6 +245,15 @@ public class BookingServiceImpl implements BookingService {
                 for (BookingItemRequest itemReq : requestedItems) {
                     RoomType roomType = roomTypeRepository.findByIdAndDeletedFalse(itemReq.getRoomTypeId())
                             .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));
+
+                    if (!roomType.isActive()
+                            || (roomType.getRoomCategory() != null
+                            && (!roomType.getRoomCategory().isActive() || roomType.getRoomCategory().isDeleted()))) {
+                        throw new BusinessException(
+                                BookingErrorCode.ROOM_NOT_AVAILABLE,
+                                "Loại phòng hoặc hạng phòng này hiện đã tạm ngừng kinh doanh"
+                        );
+                    }
 
                     int adults = itemReq.getAdults() != null ? itemReq.getAdults() : 1;
                     int children = itemReq.getChildren() != null ? itemReq.getChildren() : 0;
@@ -291,7 +316,7 @@ public class BookingServiceImpl implements BookingService {
                 Booking savedBooking = bookingRepository.save(booking);
 
                 // Khởi tạo khoản phí tiền phòng gốc vào hóa đơn (chỉ gọi 1 lần duy nhất)
-                billingServiceImpl.initializeBookingBilling(savedBooking);
+                billingService.initializeBookingBilling(savedBooking);
 
                 if (savedBooking.getStatus() == BookingStatus.PENDING) {
                     RBlockingQueue<String> blockingQueue = redissonClient.getBlockingQueue("queue:booking:pending-expiration");
@@ -331,7 +356,7 @@ public class BookingServiceImpl implements BookingService {
             }
         }
 
-        sendKafkaEvent(BookingKafkaConfig.TOPIC_BOOKING_EVENTS, createdEvent);
+        sendKafkaEvent(BookingKafkaConfig.TOPIC_BOOKING_EVENTS, createdEvent.getBookingId(), createdEvent);
         return detailResponse;
     }
 
@@ -383,6 +408,17 @@ public class BookingServiceImpl implements BookingService {
         booking.setCancelledAt(Instant.now());
 
         Booking updated = bookingRepository.save(booking);
+        sendKafkaEvent(
+                BookingKafkaConfig.TOPIC_BOOKING_EVENTS,
+                updated.getId(),
+                BookingCancelledEvent.builder()
+                        .bookingId(updated.getId())
+                        .bookingCode(updated.getBookingCode())
+                        .guestId(updated.getGuestId())
+                        .cancelReason(updated.getCancelReason())
+                        .depositAmount(updated.getDepositAmount())
+                        .build()
+        );
         return enrichBookingDetail(updated);
     }
 
@@ -399,21 +435,44 @@ public class BookingServiceImpl implements BookingService {
                 .map(BookingItem::getRoomTypeId)
                 .collect(Collectors.toSet());
 
-        Map<String, RoomType> roomTypeMap = roomTypeRepository.findAllById(roomTypeIds).stream()
-                .collect(Collectors.toMap(RoomType::getId, rt -> rt));
+        Map<String, RoomType> roomTypeMap = roomTypeIds.isEmpty()
+                ? Map.of()
+                : roomTypeRepository.findAllByRoomTypeIdInAndDeletedFalse(roomTypeIds).stream()
+                        .collect(Collectors.toMap(RoomType::getId, rt -> rt));
 
-        Map<String, List<Room>> candidatesByRoomType = new HashMap<>();
+        // 1. Tải danh sách phòng sạch theo từng loại phòng & gom toàn bộ candidateRoomIds để kiểm tra xung đột bằng 1 câu SQL duy nhất (Zero N+1)
+        Map<String, List<Room>> cleanRoomsByType = new HashMap<>();
+        List<String> allCleanRoomIds = new ArrayList<>();
         for (String roomTypeId : roomTypeIds) {
             List<Room> cleanRooms = roomRepository.findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(
                     roomTypeId, RoomStatus.VACANT_CLEAN);
-
-            List<Room> nonConflicting = cleanRooms.stream()
-                    .filter(room -> !bookingItemRepository.existsConflictingRoomAssignment(
-                            room.getId(), null, HOLD_STATUSES, booking.getCheckInDate(), booking.getCheckOutDate()))
-                    .toList();
-
-            candidatesByRoomType.put(roomTypeId, nonConflicting);
+            cleanRoomsByType.put(roomTypeId, cleanRooms);
+            cleanRooms.forEach(r -> allCleanRoomIds.add(r.getId()));
         }
+
+        Set<String> conflictingRoomIds = allCleanRoomIds.isEmpty()
+                ? Set.of()
+                : new HashSet<>(bookingItemRepository.findConflictingRoomIds(
+                        allCleanRoomIds, HOLD_STATUSES, booking.getCheckInDate(), booking.getCheckOutDate()));
+
+        Map<String, List<Room>> candidatesByRoomType = new HashMap<>();
+        for (Map.Entry<String, List<Room>> entry : cleanRoomsByType.entrySet()) {
+            List<Room> nonConflicting = entry.getValue().stream()
+                    .filter(room -> !conflictingRoomIds.contains(room.getId()))
+                    .toList();
+            candidatesByRoomType.put(entry.getKey(), nonConflicting);
+        }
+
+        // Batch-load số phòng đã gán sẵn (nếu có) để tránh truy vấn lặp trong vòng for
+        Set<String> assignedRoomIds = items.stream()
+                .map(BookingItem::getRoomId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, String> assignedRoomNumberMap = assignedRoomIds.isEmpty()
+                ? Map.of()
+                : roomRepository.findAllById(assignedRoomIds).stream()
+                        .filter(r -> !r.isDeleted())
+                        .collect(Collectors.toMap(Room::getId, Room::getRoomNumber));
 
         RoomAutoAssigner.AssignmentResult assignmentResult = roomAutoAssigner.suggestAssignments(booking, candidatesByRoomType);
 
@@ -424,12 +483,9 @@ public class BookingServiceImpl implements BookingService {
             RoomType rt = roomTypeMap.get(item.getRoomTypeId());
             RoomCategory cat = rt != null ? rt.getRoomCategory() : null;
 
-            String currentRoomNumber = null;
-            if (item.getRoomId() != null) {
-                currentRoomNumber = roomRepository.findByIdAndDeletedFalse(item.getRoomId())
-                        .map(Room::getRoomNumber)
-                        .orElse(null);
-            }
+            String currentRoomNumber = item.getRoomId() != null
+                    ? assignedRoomNumberMap.get(item.getRoomId())
+                    : null;
 
             Room suggestedEntity = assignmentResult.assignedByItemId().get(item.getId());
             RoomResponse suggestedDto = suggestedEntity != null ? propertyMapper.toResponse(suggestedEntity) : null;
@@ -477,13 +533,26 @@ public class BookingServiceImpl implements BookingService {
     public BookingDetailResponse checkIn(String bookingId, CheckInRequest request) {
         log.info("[BookingService] Check-in đơn đặt phòng ID: {}", bookingId);
 
-        List<String> sortedRoomIds = request.getRoomAssignments().stream()
-                .map(CheckInRequest.RoomAssignment::getRoomId)
-                .distinct()
-                .sorted()
-                .toList();
+        // Gom đủ cả phòng truyền mới trong request lẫn phòng đã gán sẵn trên booking (tránh thiếu khóa fallback)
+        Set<String> roomIdsToLock = new TreeSet<>();
+        if (request.getRoomAssignments() != null) {
+            request.getRoomAssignments().stream()
+                    .map(CheckInRequest.RoomAssignment::getRoomId)
+                    .filter(Objects::nonNull)
+                    .forEach(roomIdsToLock::add);
+        }
+        Booking bookingSnapshot = findBookingWithItems(bookingId);
+        if (bookingSnapshot.getItems() != null) {
+            bookingSnapshot.getItems().stream()
+                    .map(BookingItem::getRoomId)
+                    .filter(Objects::nonNull)
+                    .forEach(roomIdsToLock::add);
+        }
+        if (roomIdsToLock.isEmpty()) {
+            throw new BusinessException(BookingErrorCode.ROOM_NOT_AVAILABLE);
+        }
 
-        List<RLock> lockList = sortedRoomIds.stream()
+        List<RLock> lockList = roomIdsToLock.stream()
                 .map(roomId -> redissonClient.getLock("lock:room:" + roomId))
                 .toList();
 
@@ -579,7 +648,7 @@ public class BookingServiceImpl implements BookingService {
             }
         }
 
-        sendKafkaEvent(BookingKafkaConfig.TOPIC_BOOKING_EVENTS, checkedInEvent);
+        sendKafkaEvent(BookingKafkaConfig.TOPIC_BOOKING_EVENTS, checkedInEvent.getBookingId(), checkedInEvent);
         return detailResponse;
     }
 
@@ -600,7 +669,7 @@ public class BookingServiceImpl implements BookingService {
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
 
-        if (!billingServiceImpl.isBookingSettled(booking.getId())) {
+        if (!billingService.isBookingSettled(booking.getId())) {
             log.warn("[BookingService] Đơn đặt phòng {} chưa thanh toán đủ số dư, từ chối Check-out!", booking.getBookingCode());
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
@@ -619,6 +688,24 @@ public class BookingServiceImpl implements BookingService {
         Booking updatedBooking = bookingRepository.save(booking);
 
         guestService.incrementTotalStays(booking.getGuestId());
+
+        int totalNights = (int) Math.max(1L, ChronoUnit.DAYS.between(updatedBooking.getCheckInDate(), updatedBooking.getCheckOutDate()));
+        List<String> vacatedRoomIds = updatedBooking.getItems().stream()
+                .map(BookingItem::getRoomId)
+                .filter(Objects::nonNull)
+                .toList();
+        sendKafkaEvent(
+                BookingKafkaConfig.TOPIC_BOOKING_EVENTS,
+                updatedBooking.getId(),
+                BookingCheckedOutEvent.builder()
+                        .bookingId(updatedBooking.getId())
+                        .bookingCode(updatedBooking.getBookingCode())
+                        .guestId(updatedBooking.getGuestId())
+                        .totalNights(totalNights)
+                        .finalTotalAmount(updatedBooking.getTotalAmount())
+                        .vacatedRoomIds(vacatedRoomIds)
+                        .build()
+        );
 
         return enrichBookingDetail(updatedBooking);
     }
@@ -640,6 +727,17 @@ public class BookingServiceImpl implements BookingService {
         booking.setCancelledAt(Instant.now());
 
         Booking updatedBooking = bookingRepository.save(booking);
+        sendKafkaEvent(
+                BookingKafkaConfig.TOPIC_BOOKING_EVENTS,
+                updatedBooking.getId(),
+                BookingCancelledEvent.builder()
+                        .bookingId(updatedBooking.getId())
+                        .bookingCode(updatedBooking.getBookingCode())
+                        .guestId(updatedBooking.getGuestId())
+                        .cancelReason(updatedBooking.getCancelReason())
+                        .depositAmount(updatedBooking.getDepositAmount())
+                        .build()
+        );
         return enrichBookingDetail(updatedBooking);
     }
 
@@ -848,6 +946,14 @@ public class BookingServiceImpl implements BookingService {
                 ? Map.of()
                 : roomRepository.findAllById(roomIds).stream().collect(Collectors.toMap(Room::getId, r -> r));
 
+        // Batch-load tổng tiền thực thu cho toàn bộ trang (1 SQL query thay vì 20 queries/trang)
+        Map<String, BigDecimal> paidAmountMap = new HashMap<>();
+        for (Object[] row : paymentRepository.sumNetPaidByBookingIds(bookingIds)) {
+            if (row[0] != null) {
+                paidAmountMap.put((String) row[0], row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
+            }
+        }
+
         for (BookingResponse resp : responses) {
             Guest g = guestMap.get(resp.getGuestId());
             if (g != null) {
@@ -876,8 +982,7 @@ public class BookingServiceImpl implements BookingService {
             if (!assignedNumbers.isEmpty()) {
                 resp.setRoomNumber(String.join(", ", assignedNumbers));
             }
-            BigDecimal paid = paymentRepository.sumNetPaidAmountByBookingId(resp.getBookingId());
-            resp.setPaidAmount(paid != null ? paid : BigDecimal.ZERO);
+            resp.setPaidAmount(paidAmountMap.getOrDefault(resp.getBookingId(), BigDecimal.ZERO));
         }
     }
 
@@ -890,11 +995,29 @@ public class BookingServiceImpl implements BookingService {
                 .collect(Collectors.joining(", "));
     }
 
-    private void sendKafkaEvent(String topic, Object event) {
+    private void sendKafkaEvent(String topic, String key, Object event) {
+        if (event == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchKafkaEvent(topic, key, event);
+                }
+            });
+        } else {
+            dispatchKafkaEvent(topic, key, event);
+        }
+    }
+
+    private void dispatchKafkaEvent(String topic, String key, Object event) {
         try {
-            kafkaTemplate.send(topic, event);
+            if (kafkaTemplate != null) {
+                kafkaTemplate.send(topic, key, event);
+            }
         } catch (Exception e) {
-            log.error("[BookingService] Lỗi gửi sự kiện Kafka: {}", e.getMessage());
+            log.error("[BookingService] Lỗi gửi sự kiện Kafka {}: {}", event.getClass().getSimpleName(), e.getMessage());
         }
     }
 }

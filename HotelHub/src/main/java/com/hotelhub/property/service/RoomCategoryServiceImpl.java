@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -53,8 +54,14 @@ public class RoomCategoryServiceImpl implements RoomCategoryService {
         category.setCoverImageUrl(request.coverImageUrl());
         category.setActive(Boolean.TRUE.equals(request.active()));
 
-        RoomCategory saved = roomCategoryRepository.save(category);
-        return toResponse(saved, 0L);
+        try {
+            RoomCategory saved = roomCategoryRepository.save(category);
+            roomCategoryRepository.flush();
+            return toResponse(saved, 0L);
+        } catch (DataIntegrityViolationException ex) {
+            log.warn("[RoomCategoryService] Xung đột trùng mã hạng phòng {}: {}", request.code(), ex.getMessage());
+            throw new BusinessException(PropertyErrorCode.ROOM_CATEGORY_CODE_ALREADY_EXISTS);
+        }
     }
 
     @Override
@@ -93,7 +100,7 @@ public class RoomCategoryServiceImpl implements RoomCategoryService {
         Map<String, Long> countMap = loadRoomTypeCountsByCategory();
         return categories.stream()
                 .map(c -> toResponse(c, countMap.getOrDefault(c.getId(), 0L)))
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
 
     @Override

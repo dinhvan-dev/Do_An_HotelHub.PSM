@@ -32,7 +32,7 @@ public class RoomCategory extends BaseEntity {
         this.categoryId = id;
     }
 
-    @Column(name = "code", nullable = false, unique = true, length = 50)
+    @Column(name = "code", nullable = false, length = 50)
     private String code; // VD: STD, SUP, DLX, SUT
 
     @Column(name = "name", nullable = false, length = 100)

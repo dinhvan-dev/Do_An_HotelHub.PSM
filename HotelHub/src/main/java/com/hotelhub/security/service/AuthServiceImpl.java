@@ -87,7 +87,9 @@ public class AuthServiceImpl implements AuthService {
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setEmail(request.getEmail());
         user.setFullName(request.getFullName());
-        user.setPhoneNumber(request.getPhoneNumber());
+        user.setPhoneNumber(request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()
+                ? request.getPhoneNumber().trim()
+                : null);
         user.setStatus(UserStatus.ACTIVE);
         user.setRoles(Set.of(Role.GUEST));
 
@@ -111,8 +113,8 @@ public class AuthServiceImpl implements AuthService {
     public AuthResponse refreshToken(RefreshTokenRequest request) {
         String refreshToken = request.getRefreshToken();
 
-        // Thẩm định tính hợp lệ của Refresh Token
-        if (!jwtTokenProvider.validateToken(refreshToken)) {
+        // Thẩm định tính hợp lệ và đúng loại Refresh Token (chặn dùng Access Token để refresh)
+        if (!jwtTokenProvider.validateToken(refreshToken) || !jwtTokenProvider.isRefreshToken(refreshToken)) {
             throw new BusinessException(SecurityErrorCode.INVALID_TOKEN, "Refresh token không hợp lệ hoặc đã hết hạn");
         }
 
@@ -151,6 +153,7 @@ public class AuthServiceImpl implements AuthService {
                 .username(userDetails.getUsername())
                 .email(userDetails.getEmail())
                 .fullName(userDetails.getFullName())
+                .phoneNumber(userDetails.getPhoneNumber())
                 .roles(roles)
                 .build();
     }

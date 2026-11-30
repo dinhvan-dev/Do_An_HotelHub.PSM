@@ -80,4 +80,17 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
             @Param("toTime") java.time.Instant toTime,
             @Param("staffUsername") String staffUsername
     );
+
+    @Query("""
+        SELECT p.bookingId, COALESCE(SUM(
+            CASE WHEN p.paymentType = com.hotelhub.billing.enums.PaymentType.REFUND
+            THEN -p.amount ELSE p.amount END
+        ), 0)
+        FROM Payment p
+        WHERE p.bookingId IN :bookingIds
+          AND p.paymentStatus = com.hotelhub.billing.enums.PaymentStatus.COMPLETED
+          AND p.deleted = false
+        GROUP BY p.bookingId
+    """)
+    List<Object[]> sumNetPaidByBookingIds(@Param("bookingIds") java.util.Collection<String> bookingIds);
 }

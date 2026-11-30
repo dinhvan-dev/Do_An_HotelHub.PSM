@@ -14,7 +14,7 @@ import org.redisson.api.RBlockingQueue;
 import org.redisson.api.RedissonClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -30,6 +30,7 @@ public class BookingExpirationWorker {
     private final RedissonClient redissonClient;
     private final BookingRepository bookingRepository;
     private final PaymentRepository paymentRepository;
+    private final TransactionTemplate transactionTemplate;
     private final ExecutorService executorService = Executors.newSingleThreadExecutor();
 
     public static final String EXPIRATION_QUEUE = "queue:booking:pending-expiration";
@@ -62,46 +63,46 @@ public class BookingExpirationWorker {
     }
 
     /**
-     * Hủy đơn và dọn dẹp các phiên thanh toán PENDING sang FAILED
+     * Hủy đơn và dọn dẹp các phiên thanh toán PENDING sang FAILED.
+     * Dùng TransactionTemplate để tránh lỗi @Transactional self-invocation khi gọi từ luồng nền.
      */
-    @Transactional
     public void cancelExpiredBooking(String bookingId, String reason) {
-        bookingRepository.findByIdAndDeletedFalse(bookingId).ifPresent(booking -> {
-            if (booking.getStatus() == BookingStatus.PENDING) {
-                // 1. Cập nhật Booking sang CANCELLED
-                booking.setStatus(BookingStatus.CANCELLED);
-                booking.setCancelReason(reason);
-                booking.setCancelledAt(Instant.now());
-                bookingRepository.save(booking);
+        transactionTemplate.executeWithoutResult(status ->
+                bookingRepository.findByIdAndDeletedFalse(bookingId).ifPresent(booking -> {
+                    if (booking.getStatus() == BookingStatus.PENDING) {
+                        // 1. Cập nhật Booking sang CANCELLED
+                        booking.setStatus(BookingStatus.CANCELLED);
+                        booking.setCancelReason(reason);
+                        booking.setCancelledAt(Instant.now());
+                        bookingRepository.save(booking);
 
-                // 2. Cập nhật các bản ghi Payment PENDING của đơn này sang FAILED
-                List<Payment> pendingPayments = paymentRepository.findByBookingIdAndDeletedFalse(booking.getId())
-                        .stream()
-                        .filter(p -> p.getPaymentStatus() == PaymentStatus.PENDING)
-                        .toList();
+                        // 2. Cập nhật các bản ghi Payment PENDING của đơn này sang FAILED
+                        List<Payment> pendingPayments = paymentRepository.findByBookingIdAndDeletedFalse(booking.getId())
+                                .stream()
+                                .filter(p -> p.getPaymentStatus() == PaymentStatus.PENDING)
+                                .toList();
 
-                for (Payment p : pendingPayments) {
-                    p.setPaymentStatus(PaymentStatus.FAILED);
-                    p.setNote("Phiên thanh toán bị hủy do hết hạn 5 phút giữ chỗ");
-                    paymentRepository.save(p);
-                }
+                        for (Payment p : pendingPayments) {
+                            p.setPaymentStatus(PaymentStatus.FAILED);
+                            p.setNote("Phiên thanh toán bị hủy do hết hạn 5 phút giữ chỗ");
+                            paymentRepository.save(p);
+                        }
 
-                log.info("🔔 [Redisson Worker] Đã hủy đơn và phiên thanh toán quá hạn 5 phút: {}. Phòng đã được mở lại cho khách khác!",
-                        booking.getBookingCode());
-            }
-        });
+                        log.info("🔔 [Redisson Worker] Đã hủy đơn và phiên thanh toán quá hạn 5 phút: {}. Phòng đã được mở lại cho khách khác!",
+                                booking.getBookingCode());
+                    }
+                })
+        );
     }
 
     /**
-     * LƯỚI BẢO HIỂM DỰ PHÒNG: Quét 30 phút một lần để xử lý các đơn bị sót do sự cố máy chủ restart
+     * LƯỚI BẢO HIỂM DỰ PHÒNG: Quét 30 phút một lần trực tiếp dưới DB để xử lý các đơn bị sót do máy chủ restart
      */
     @Scheduled(cron = "0 */30 * * * *")
-    @Transactional
     public void cleanupStalePendingBookingsFallback() {
         Instant threshold = Instant.now().minus(15, ChronoUnit.MINUTES);
-        List<Booking> staleBookings = bookingRepository.findAll().stream()
-                .filter(b -> !b.isDeleted() && b.getStatus() == BookingStatus.PENDING && b.getCreatedAt().isBefore(threshold))
-                .toList();
+        List<Booking> staleBookings = bookingRepository
+                .findByStatusAndDeletedFalseAndCreatedAtBefore(BookingStatus.PENDING, threshold);
 
         if (!staleBookings.isEmpty()) {
             log.warn("🧹 [Fallback Sweeper] Phát hiện {} đơn PENDING quá hạn bị sót lại, tiến hành dọn dẹp...", staleBookings.size());

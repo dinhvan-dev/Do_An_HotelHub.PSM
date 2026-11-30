@@ -25,6 +25,10 @@ import java.util.stream.Collectors;
 @Component
 public class JwtTokenProvider {
 
+    public static final String TOKEN_TYPE_CLAIM = "tokenType";
+    public static final String TOKEN_TYPE_ACCESS = "ACCESS";
+    public static final String TOKEN_TYPE_REFRESH = "REFRESH";
+
     @Value("${jwt.secret}")
     private String jwtSecret;
 
@@ -74,6 +78,7 @@ public class JwtTokenProvider {
                 .claim("userId", userDetails.getId().toString())
                 .claim("email", userDetails.getEmail())
                 .claim("roles", roles)
+                .claim(TOKEN_TYPE_CLAIM, TOKEN_TYPE_ACCESS)
                 .setIssuedAt(now)
                 .setExpiration(expiryDate)
                 .signWith(key, SignatureAlgorithm.HS512)
@@ -90,6 +95,7 @@ public class JwtTokenProvider {
         return Jwts.builder()
                 .setSubject(userDetails.getUsername())
                 .claim("userId", userDetails.getId().toString())
+                .claim(TOKEN_TYPE_CLAIM, TOKEN_TYPE_REFRESH)
                 .setIssuedAt(now)
                 .setExpiration(expiryDate)
                 .signWith(key, SignatureAlgorithm.HS512)
@@ -136,6 +142,22 @@ public class JwtTokenProvider {
     // =========================================================================
     // 3. XÁC THỰC TOKEN (VALIDATE)
     // =========================================================================
+
+    /**
+     * Kiểm tra token có phải Access Token hay không (chặn dùng nhầm Refresh Token gọi API)
+     */
+    public boolean isAccessToken(String token) {
+        String type = getClaimsFromJwt(token).get(TOKEN_TYPE_CLAIM, String.class);
+        return TOKEN_TYPE_ACCESS.equals(type);
+    }
+
+    /**
+     * Kiểm tra token có phải Refresh Token hay không (chặn dùng nhầm Access Token đi refresh)
+     */
+    public boolean isRefreshToken(String token) {
+        String type = getClaimsFromJwt(token).get(TOKEN_TYPE_CLAIM, String.class);
+        return TOKEN_TYPE_REFRESH.equals(type);
+    }
 
     /**
      * Kiểm tra tính hợp lệ của token

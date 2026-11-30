@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -53,10 +54,16 @@ public class RoomTypeServiceImpl implements RoomTypeService {
 
         RoomType roomType = propertyMapper.toEntity(request);
         roomType.setRoomCategory(category);
-        RoomType savedRoomType = roomTypeRepository.save(roomType);
+        try {
+            RoomType savedRoomType = roomTypeRepository.save(roomType);
+            roomTypeRepository.flush();
 
-        log.info("[RoomTypeService] Đã tạo thành công loại phòng: id={}, code={}", savedRoomType.getId(), savedRoomType.getCode());
-        return propertyMapper.toResponse(savedRoomType);
+            log.info("[RoomTypeService] Đã tạo thành công loại phòng: id={}, code={}", savedRoomType.getId(), savedRoomType.getCode());
+            return propertyMapper.toResponse(savedRoomType);
+        } catch (DataIntegrityViolationException ex) {
+            log.warn("[RoomTypeService] Xung đột trùng mã loại phòng {}: {}", request.code(), ex.getMessage());
+            throw new BusinessException(PropertyErrorCode.ROOM_TYPE_CODE_ALREADY_EXISTS);
+        }
     }
 
     @Override

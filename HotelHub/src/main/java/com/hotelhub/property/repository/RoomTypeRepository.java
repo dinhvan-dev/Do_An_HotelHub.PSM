@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +24,7 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
      */
     Optional<RoomType> findByCodeAndDeletedFalse(String code);
 
+    @EntityGraph(attributePaths = {"roomCategory"})
     @Query("SELECT rt FROM RoomType rt WHERE rt.roomTypeId = :id AND rt.deleted = false")
     Optional<RoomType> findByIdAndDeletedFalse(@Param("id") String id);
 
@@ -45,24 +47,35 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
     @Query("SELECT rt.roomCategory.categoryId, COUNT(rt) FROM RoomType rt WHERE rt.deleted = false AND rt.roomCategory IS NOT NULL GROUP BY rt.roomCategory.categoryId")
     List<Object[]> countRoomTypesGroupedByCategory();
 
-    /**
-     * Lấy danh sách đang kinh doanh cho trang chủ (chỉ lấy loại phòng active và chưa xóa)
-     */
     @EntityGraph(attributePaths = {"roomCategory"})
+    @Query("SELECT rt FROM RoomType rt WHERE rt.roomTypeId IN :ids AND rt.deleted = false")
+    List<RoomType> findAllByRoomTypeIdInAndDeletedFalse(@Param("ids") Collection<String> ids);
+
+    /**
+     * Lấy danh sách đang kinh doanh cho trang chủ (chỉ lấy loại phòng active, chưa xóa và hạng phòng cha cũng phải đang active)
+     */
+    @EntityGraph(attributePaths = {"roomCategory", "amenities"})
+    @Query("SELECT rt FROM RoomType rt LEFT JOIN rt.roomCategory rc " +
+            "WHERE rt.active = true AND rt.deleted = false " +
+            "AND (rc IS NULL OR (rc.active = true AND rc.deleted = false))")
     List<RoomType> findAllByActiveTrueAndDeletedFalse();
 
-    @EntityGraph(attributePaths = {"roomCategory"})
-    @Query("SELECT rt FROM RoomType rt WHERE rt.active = true AND rt.deleted = false AND (:roomCategoryId IS NULL OR rt.roomCategory.categoryId = :roomCategoryId)")
+    @EntityGraph(attributePaths = {"roomCategory", "amenities"})
+    @Query("SELECT rt FROM RoomType rt LEFT JOIN rt.roomCategory rc " +
+            "WHERE rt.active = true AND rt.deleted = false " +
+            "AND (rc IS NULL OR (rc.active = true AND rc.deleted = false)) " +
+            "AND (:roomCategoryId IS NULL OR rc.categoryId = :roomCategoryId)")
     List<RoomType> findActiveByCategory(@Param("roomCategoryId") String roomCategoryId);
 
     /**
      * TÌM KIẾM THEO NGHIỆP VỤ ĐẶT PHÒNG:
      * Lọc loại phòng phù hợp với hạng phòng, số lượng người lớn, trẻ em và khoảng giá
      */
-    @EntityGraph(attributePaths = {"roomCategory"})
-    @Query("SELECT rt FROM RoomType rt " +
+    @EntityGraph(attributePaths = {"roomCategory", "amenities"})
+    @Query("SELECT rt FROM RoomType rt LEFT JOIN rt.roomCategory rc " +
             "WHERE rt.active = true AND rt.deleted = false " +
-            "AND (:roomCategoryId IS NULL OR rt.roomCategory.categoryId = :roomCategoryId) " +
+            "AND (rc IS NULL OR (rc.active = true AND rc.deleted = false)) " +
+            "AND (:roomCategoryId IS NULL OR rc.categoryId = :roomCategoryId) " +
             "AND (rt.maxOccupancy + rt.extraAdultsAllowed >= :adults) " +
             "AND (rt.extraChildrenAllowed >= :children) " +
             "AND (:minPrice IS NULL OR rt.basePrice >= :minPrice) " +
@@ -90,4 +103,6 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
      */
     @EntityGraph(attributePaths = {"roomCategory"})
     Page<RoomType> findAllByDeletedFalse(Pageable pageable);
+
+    long countByDeletedFalse();
 }

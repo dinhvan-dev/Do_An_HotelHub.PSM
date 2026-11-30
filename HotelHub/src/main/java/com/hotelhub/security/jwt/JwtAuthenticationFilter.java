@@ -43,8 +43,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // 1. Trích xuất token từ Header "Authorization: Bearer <token>"
             String jwt = getJwtFromRequest(request);
 
-            // 2. Nếu có token và token hợp lệ
-            if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
+            // 2. Nếu có token và là Access Token hợp lệ (chặn dùng Refresh Token gọi API)
+            if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt) && jwtTokenProvider.isAccessToken(jwt)) {
                 String username = jwtTokenProvider.getUsernameFromJwt(jwt);
 
                 // 3. Tải thông tin người dùng từ UserDetailsService

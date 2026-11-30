@@ -44,6 +44,35 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
 
     boolean existsByGuestIdAndStatusInAndDeletedFalse(String guestId, List<BookingStatus> activeStatuses);
 
+    long countByGuestIdAndStatusInAndDeletedFalse(String guestId, List<BookingStatus> activeStatuses);
+
+    List<Booking> findByStatusAndDeletedFalseAndCreatedAtBefore(BookingStatus status, java.time.Instant threshold);
+
+    long countByDeletedFalse();
+
+    long countByStatusAndDeletedFalse(BookingStatus status);
+
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.deleted = false
+          AND b.status <> com.hotelhub.booking.domain.BookingStatus.CANCELLED
+          AND b.checkInDate < :toDate
+          AND b.checkOutDate > :fromDate
+    """)
+    List<Booking> findActiveBookingsOverlapping(
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.deleted = false
+          AND b.status <> com.hotelhub.booking.domain.BookingStatus.CANCELLED
+    """)
+    List<Booking> findAllActiveNonCancelledWithItems();
+
     List<Booking> findAllByGuestIdAndDeletedFalseOrderByCreatedAtDesc(String guestId);
 
     @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)

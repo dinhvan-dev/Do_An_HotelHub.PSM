@@ -16,6 +16,7 @@ import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -55,10 +56,16 @@ public class RoomServiceImpl implements RoomService {
         room.setRoomType(roomType);
         room.setStatus(RoomStatus.VACANT_CLEAN); // Khởi tạo an toàn: phòng trống sạch
 
-        Room savedRoom = roomRepository.save(room);
-        log.info("[RoomService] Tạo thành công phòng: {}, ID: {}", savedRoom.getRoomNumber(), savedRoom.getId());
+        try {
+            Room savedRoom = roomRepository.save(room);
+            roomRepository.flush();
+            log.info("[RoomService] Tạo thành công phòng: {}, ID: {}", savedRoom.getRoomNumber(), savedRoom.getId());
 
-        return propertyMapper.toResponse(savedRoom);
+            return propertyMapper.toResponse(savedRoom);
+        } catch (DataIntegrityViolationException ex) {
+            log.warn("[RoomService] Xung đột trùng số phòng {}: {}", request.roomNumber(), ex.getMessage());
+            throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS);
+        }
     }
 
     // =========================================================================
@@ -89,10 +96,16 @@ public class RoomServiceImpl implements RoomService {
         }
 
         propertyMapper.updateEntityFromRequest(request, room);
-        Room updatedRoom = roomRepository.save(room);
+        try {
+            Room updatedRoom = roomRepository.save(room);
+            roomRepository.flush();
 
-        log.info("[RoomService] Cập nhật thành công phòng: {}", updatedRoom.getRoomNumber());
-        return propertyMapper.toResponse(updatedRoom);
+            log.info("[RoomService] Cập nhật thành công phòng: {}", updatedRoom.getRoomNumber());
+            return propertyMapper.toResponse(updatedRoom);
+        } catch (DataIntegrityViolationException ex) {
+            log.warn("[RoomService] Xung đột trùng số phòng khi cập nhật {}: {}", request.roomNumber(), ex.getMessage());
+            throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS);
+        }
     }
 
     // =========================================================================

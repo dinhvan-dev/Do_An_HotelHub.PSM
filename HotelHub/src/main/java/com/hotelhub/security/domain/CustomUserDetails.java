@@ -27,6 +27,7 @@ public class CustomUserDetails implements UserDetails {
     private String username;
     private String email;
     private String fullName;
+    private String phoneNumber;
 
     @JsonIgnore
     private String password;
@@ -50,6 +51,7 @@ public class CustomUserDetails implements UserDetails {
                 .username(user.getUsername())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
+                .phoneNumber(user.getPhoneNumber())
                 .password(user.getPassword())
                 .status(user.getStatus())
                 .deleted(user.isDeleted())

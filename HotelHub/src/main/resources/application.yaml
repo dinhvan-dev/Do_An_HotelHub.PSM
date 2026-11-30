@@ -7,6 +7,11 @@ spring:
   application:
     name: HotelHub-PMS
 
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:HotelHub/.env[.properties]
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/hotelhub}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
@@ -36,6 +41,8 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:redis123}
       timeout: 3000ms
+      repositories:
+        enabled: false
 
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
@@ -82,8 +89,8 @@ app:
 vnpay:
   tmn-code: ${VNPAY_TMN_CODE:}                            # Mã định danh Merchant test VNPAY
   hash-secret: ${VNPAY_HASH_SECRET:} # Khóa bí mật tạo chữ ký HMAC-SHA512
-  payment-url: ${VNPAY_PAYMENT_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html} # Cổng thanh toán Sandbox
-  return-url: ${VNPAY_RETURN_URL:https://explicit-ninetieth-iron.ngrok-free.dev/api/payments/vnpay/return}      # Frontend nhận kết quả
+  payment-url: ${VNPAY_PAYMENT_URL:https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html} # Cổng thanh toán Sandbox
+  return-url: ${VNPAY_RETURN_URL:http://localhost:5173/payment/callback}      # Frontend nhận kết quả
   version: "2.1.0"
   command: "pay"
   order-type: "other"                                            # Loại hàng hóa dịch vụ: Lưu trú / Khách sạn

@@ -22,14 +22,19 @@ public class VnPayConfig {
     private String command = "pay";
     private String orderType = "other";
 
+    private static final TimeZone VN_TIME_ZONE = TimeZone.getTimeZone("Asia/Ho_Chi_Minh");
+
     public static String getCurrentDateStr() {
-        Calendar cld = Calendar.getInstance(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+        Calendar cld = Calendar.getInstance(VN_TIME_ZONE);
         SimpleDateFormat formatter = new SimpleDateFormat("yyyyMMddHHmmss");
+        formatter.setTimeZone(VN_TIME_ZONE);
         return formatter.format(cld.getTime());
     }
+
     public static String getExpireDateStr(int minutes) {
-        Calendar cld = Calendar.getInstance(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+        Calendar cld = Calendar.getInstance(VN_TIME_ZONE);
         SimpleDateFormat formatter = new SimpleDateFormat("yyyyMMddHHmmss");
+        formatter.setTimeZone(VN_TIME_ZONE);
         cld.add(Calendar.MINUTE, minutes);
         return formatter.format(cld.getTime());
     }

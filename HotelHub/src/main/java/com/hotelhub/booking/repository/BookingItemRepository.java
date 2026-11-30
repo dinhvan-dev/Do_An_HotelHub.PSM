@@ -63,4 +63,24 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, String
             @Param("checkInDate") LocalDate checkInDate,
             @Param("checkOutDate") LocalDate checkOutDate
     );
+
+    /**
+     * Truy vấn gom (Batch Query) toàn bộ roomId đang bị trùng lịch trong khoảng ngày để triệt tiêu N+1 lúc Auto-Assign.
+     */
+    @Query("""
+        SELECT DISTINCT bi.roomId FROM BookingItem bi
+        JOIN bi.booking b
+        WHERE bi.roomId IN :roomIds
+          AND b.status IN :statuses
+          AND b.checkInDate < :checkOutDate
+          AND b.checkOutDate > :checkInDate
+          AND b.deleted = false
+          AND bi.deleted = false
+    """)
+    List<String> findConflictingRoomIds(
+            @Param("roomIds") Collection<String> roomIds,
+            @Param("statuses") Collection<BookingStatus> statuses,
+            @Param("checkInDate") LocalDate checkInDate,
+            @Param("checkOutDate") LocalDate checkOutDate
+    );
 }

@@ -41,7 +41,7 @@ public class RoomType extends BaseEntity {
         @Column(name = "name", nullable = false, length = 100)
         private String name; // tên loại phòng
 
-        @Column(name = "code", nullable = false, unique = true, length = 50)
+        @Column(name = "code", nullable = false, length = 50)
         private String code; // mã loại phòng VD: RT_STD, RT_DLX
 
         @Column(name = "description", columnDefinition = "TEXT")

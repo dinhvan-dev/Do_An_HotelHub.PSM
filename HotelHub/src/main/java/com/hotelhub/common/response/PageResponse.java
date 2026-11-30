@@ -73,7 +73,7 @@ public class PageResponse<T> {
      */
     public static <T> PageResponse<T> from(Page<T> page) {
         return PageResponse.<T>builder()
-                .items(page.getContent())
+                .items(new java.util.ArrayList<>(page.getContent()))
                 .pageNo(page.getNumber() + 1) // Chuyển 0-indexed sang 1-indexed
                 .pageSize(page.getSize())
                 .totalElements(page.getTotalElements())
@@ -92,7 +92,7 @@ public class PageResponse<T> {
         List<D> dtoList = page.getContent()
                 .stream()
                 .map(mapper)
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
 
         return PageResponse.<D>builder()
                 .items(dtoList)
@@ -111,7 +111,7 @@ public class PageResponse<T> {
      */
     public static <T> PageResponse<T> empty(int pageSize) {
         return PageResponse.<T>builder()
-                .items(Collections.emptyList())
+                .items(new java.util.ArrayList<>())
                 .pageNo(1)
                 .pageSize(pageSize)
                 .totalElements(0)

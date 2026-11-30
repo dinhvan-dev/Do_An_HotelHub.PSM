@@ -27,4 +27,6 @@ public interface RoomCategoryRepository extends JpaRepository<RoomCategory, Stri
     List<RoomCategory> findAllByActiveTrueAndDeletedFalseOrderByTierLevelAscNameAsc();
 
     Page<RoomCategory> findAllByDeletedFalse(Pageable pageable);
+
+    long countByDeletedFalse();
 }

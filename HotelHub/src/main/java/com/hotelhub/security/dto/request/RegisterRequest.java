@@ -1,5 +1,6 @@
 package com.hotelhub.security.dto.request;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -27,5 +28,6 @@ public class RegisterRequest {
     @NotBlank(message = "Họ và tên không được để trống")
     private String fullName;
 
+    @JsonAlias("phone")
     private String phoneNumber;
 }
