@@ -1,5 +1,6 @@
 package com.hotelhub.property.dto.request.roomtype;
 
+import com.hotelhub.property.domain.RoomViewType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -11,7 +12,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -27,6 +28,8 @@ public record RoomTypeUpdateRequest(
 
         @Size(max = 50, message = "Thông tin cấu hình giường không vượt quá 50 ký tự")
         String bedConfiguration,
+
+        RoomViewType viewType,
 
         @NotNull(message = "Giá cơ bản không được để trống")
         @DecimalMin(value = "0.0", inclusive = false, message = "Giá cơ bản phải lớn hơn 0")
@@ -63,11 +66,29 @@ public record RoomTypeUpdateRequest(
         name = (name != null) ? name.trim() : null;
         roomCategoryId = (roomCategoryId != null && !roomCategoryId.isBlank()) ? roomCategoryId.trim() : null;
         bedConfiguration = (bedConfiguration != null && !bedConfiguration.isBlank()) ? bedConfiguration.trim() : null;
+        coverImageUrl = (coverImageUrl != null && !coverImageUrl.isBlank()) ? coverImageUrl.trim() : null;
         if (extraAdultsAllowed == null) extraAdultsAllowed = 0;
         if (extraChildrenAllowed == null) extraChildrenAllowed = 0;
         if (active == null) active = true;
 
-        amenities = (amenities == null) ? new HashSet<>() : new HashSet<>(amenities);
-        galleryImages = (galleryImages == null) ? new ArrayList<>() : new ArrayList<>(galleryImages);
+        LinkedHashSet<String> normalizedAmenities = new LinkedHashSet<>();
+        if (amenities != null) {
+            for (String item : amenities) {
+                if (item != null && !item.isBlank()) {
+                    normalizedAmenities.add(item.trim());
+                }
+            }
+        }
+        amenities = normalizedAmenities;
+
+        LinkedHashSet<String> normalizedGallery = new LinkedHashSet<>();
+        if (galleryImages != null) {
+            for (String img : galleryImages) {
+                if (img != null && !img.isBlank()) {
+                    normalizedGallery.add(img.trim());
+                }
+            }
+        }
+        galleryImages = new ArrayList<>(normalizedGallery);
     }
 }

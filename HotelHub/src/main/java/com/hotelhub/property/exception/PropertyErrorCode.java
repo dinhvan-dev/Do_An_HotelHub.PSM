@@ -10,19 +10,23 @@ import org.springframework.http.HttpStatus;
 @Getter
 public enum PropertyErrorCode implements ErrorCode {
 
-    ROOM_TYPE_NOT_FOUND(2002, "Không tìm thấy hạng căn/villa yêu cầu", HttpStatus.NOT_FOUND),
-    ROOM_NOT_FOUND(2003, "Không tìm thấy căn lưu trú (Villa/Bungalow)", HttpStatus.NOT_FOUND),
-    ROOM_NUMBER_ALREADY_EXISTS(2004, "Mã căn lưu trú đã tồn tại trên hệ thống", HttpStatus.CONFLICT),
-    INVALID_ROOM_STATUS_TRANSITION(2005, "Chuyển đổi trạng thái căn lưu trú không hợp lệ", HttpStatus.BAD_REQUEST),
-    ROOM_TYPE_CODE_ALREADY_EXISTS(2007, "Mã hạng căn/villa đã tồn tại trên hệ thống", HttpStatus.CONFLICT),
-    CANNOT_DELETE_ACTIVE_ROOM(2008, "Không thể xóa căn lưu trú đang có khách hoặc đang được đặt", HttpStatus.BAD_REQUEST),
+    ROOM_TYPE_NOT_FOUND(2002, "Không tìm thấy loại phòng yêu cầu", HttpStatus.NOT_FOUND),
+    ROOM_NOT_FOUND(2003, "Không tìm thấy phòng yêu cầu", HttpStatus.NOT_FOUND),
+    ROOM_NUMBER_ALREADY_EXISTS(2004, "Số phòng đã tồn tại trên hệ thống", HttpStatus.CONFLICT),
+    INVALID_ROOM_STATUS_TRANSITION(2005, "Chuyển đổi trạng thái phòng không hợp lệ", HttpStatus.BAD_REQUEST),
+    ROOM_TYPE_CODE_ALREADY_EXISTS(2007, "Mã loại phòng đã tồn tại trên hệ thống", HttpStatus.CONFLICT),
+    CANNOT_DELETE_ACTIVE_ROOM(2008, "Không thể xóa phòng đang có khách hoặc đang được đặt", HttpStatus.BAD_REQUEST),
     CANNOT_DELETE_ROOM_TYPE_IN_USE(2009, "Không thể xóa loại phòng vì vẫn còn phòng trực thuộc đang hoạt động", HttpStatus.BAD_REQUEST),
-    CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED(2010, "Không thể thay đổi loại phòng vì căn lưu trú đang có khách", HttpStatus.BAD_REQUEST),
-    CANNOT_MANUALLY_OCCUPY_ROOM(2011, "Không thể thay đổi trạng thái căn lưu trú thành 'Có khách' thủ công", HttpStatus.BAD_REQUEST),
+    CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED(2010, "Không thể thay đổi loại phòng vì phòng đang có khách", HttpStatus.BAD_REQUEST),
+    CANNOT_MANUALLY_OCCUPY_ROOM(2011, "Không thể thay đổi trạng thái phòng thành 'Có khách' thủ công", HttpStatus.BAD_REQUEST),
     MAINTENANCE_NOTE_REQUIRED(2012, "Ghi chú bảo trì bắt buộc khi chuyển sang trạng thái 'Đang bảo trì'", HttpStatus.BAD_REQUEST),
     ROOM_CATEGORY_NOT_FOUND(2013, "Không tìm thấy hạng phòng yêu cầu", HttpStatus.NOT_FOUND),
     ROOM_CATEGORY_CODE_ALREADY_EXISTS(2014, "Mã hạng phòng đã tồn tại trên hệ thống", HttpStatus.CONFLICT),
-    CANNOT_DELETE_ROOM_CATEGORY_IN_USE(2015, "Không thể xóa hạng phòng vì vẫn còn loại phòng trực thuộc", HttpStatus.BAD_REQUEST);
+    CANNOT_DELETE_ROOM_CATEGORY_IN_USE(2015, "Không thể xóa hạng phòng vì vẫn còn loại phòng trực thuộc", HttpStatus.BAD_REQUEST),
+    INVALID_IMAGE_FILE(2016, "Tệp ảnh không hợp lệ. Chỉ hỗ trợ định dạng JPG, PNG, WEBP hoặc GIF", HttpStatus.BAD_REQUEST),
+    IMAGE_FILE_TOO_LARGE(2017, "Dung lượng ảnh vượt quá giới hạn cho phép (tối đa 10MB)", HttpStatus.PAYLOAD_TOO_LARGE),
+    IMAGE_STORAGE_FAILED(2018, "Không thể lưu tệp ảnh lên máy chủ", HttpStatus.INTERNAL_SERVER_ERROR),
+    IMAGE_BATCH_TOO_LARGE(2019, "Tổng dung lượng ảnh vượt quá 50 MB mỗi lần tải", HttpStatus.PAYLOAD_TOO_LARGE);
 
     private final int code;
     private final String message;

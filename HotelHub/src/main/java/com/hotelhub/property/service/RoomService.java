@@ -2,9 +2,11 @@ package com.hotelhub.property.service;
 
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.property.domain.RoomStatus;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.request.RoomStatusUpdateRequest;
 import com.hotelhub.property.dto.request.room.RoomRequest;
 import com.hotelhub.property.dto.response.FloorPlanResponse;
+import com.hotelhub.property.dto.response.PublicRoomShowcaseResponse;
 import com.hotelhub.property.dto.response.RoomResponse;
 import com.hotelhub.property.dto.response.RoomSummaryResponse;
 import org.springframework.data.domain.Pageable;
@@ -35,4 +37,7 @@ public interface RoomService {
 
     // 2. Thống kê tổng quan trạng thái buồng phòng cho Dashboard
     RoomSummaryResponse getRoomSummary();
+
+    // 3. Trưng bày công khai các phòng thực tế (số phòng, tầng, view, bộ ảnh riêng) thuộc 1 Loại phòng
+    List<PublicRoomShowcaseResponse> getPublicRoomShowcaseByRoomType(String roomTypeId, RoomViewType viewType);
 }

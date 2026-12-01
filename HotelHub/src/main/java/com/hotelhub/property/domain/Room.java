@@ -3,6 +3,10 @@ package com.hotelhub.property.domain;
 import com.hotelhub.common.domain.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Getter
 @Setter
@@ -48,8 +52,23 @@ public class Room extends BaseEntity {
         @Builder.Default
         private RoomStatus status = RoomStatus.VACANT_CLEAN; // trạng thái phòng
 
+        @Enumerated(EnumType.STRING)
+        @Column(name = "view_type", length = 30)
+        private RoomViewType viewType; // hướng nhìn riêng của phòng (trống -> tự kế thừa từ Loại phòng)
+
         @Column(name = "note", length = 500)
         private String note; // ghi chú phòng
+
+        @Column(name = "cover_image_url", length = 500)
+        private String coverImageUrl; // ảnh đại diện riêng của phòng (trống -> dùng ảnh loại phòng)
+
+        @Builder.Default
+        @BatchSize(size = 50)
+        @ElementCollection(fetch = FetchType.LAZY)
+        @CollectionTable(name = "room_images", joinColumns = @JoinColumn(name = "room_id"))
+        @OrderColumn(name = "display_order")
+        @Column(name = "image_url", nullable = false, length = 500)
+        private List<String> galleryImages = new ArrayList<>(); // thư viện ảnh riêng của phòng
 
         @Column(name = "is_active", nullable = false)
         @Builder.Default

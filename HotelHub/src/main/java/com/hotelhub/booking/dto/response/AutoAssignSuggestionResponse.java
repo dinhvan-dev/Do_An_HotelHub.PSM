@@ -1,6 +1,7 @@
 package com.hotelhub.booking.dto.response;
 
 import com.hotelhub.booking.domain.FloorPreference;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.response.RoomResponse;
 import lombok.*;
 
@@ -16,6 +17,7 @@ public class AutoAssignSuggestionResponse {
     private String bookingId;
     private String bookingCode;
     private FloorPreference floorPreference;
+    private RoomViewType viewPreference;
     private boolean preferAdjacentRooms;
     private boolean preferQuietRoom;
     private String specialRequests;

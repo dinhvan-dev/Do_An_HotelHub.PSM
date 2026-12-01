@@ -3,6 +3,7 @@ package com.hotelhub.booking.dto.response;
 import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.booking.domain.SourceType;
+import com.hotelhub.property.domain.RoomViewType;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -32,6 +33,7 @@ public class BookingDetailResponse {
     private BookingStatus status;
     private SourceType sourceType;
     private FloorPreference floorPreference;
+    private RoomViewType viewPreference;
     private boolean preferAdjacentRooms;
     private boolean preferQuietRoom;
     private BigDecimal totalAmount;

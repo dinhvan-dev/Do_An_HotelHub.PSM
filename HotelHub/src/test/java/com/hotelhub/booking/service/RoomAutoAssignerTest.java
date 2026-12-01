@@ -5,7 +5,12 @@ import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
+import com.hotelhub.property.domain.RoomType;
+import com.hotelhub.property.domain.RoomViewType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -66,11 +71,29 @@ class RoomAutoAssignerTest {
 
         List<Room> candidates = List.of(
                 room("r-301", "301", 3, "Gần thang máy"),
-                room("r-305", "305", 3, "Phòng góc cuối hành lang, yên tĩnh")
+                room("r-305", "305", 3, "Phòng yên tĩnh, xa thang máy")
         );
 
         var result = assigner.suggestAssignments(booking, Map.of("rt-std", candidates));
         assertEquals("305", result.assignedByItemId().get("item-1").getRoomNumber());
+        assertTrue(result.reasonsByItemId().get("item-1").contains("Phù hợp yêu cầu phòng yên tĩnh"));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"Hướng vườn", "Phòng góc cuối hành lang", "Không yên tĩnh", "Yên tĩnh nhưng gần thang máy"})
+    void quietRoomPreferenceExplainsWhenQuietnessIsUnconfirmed(String note) {
+        Booking booking = Booking.builder()
+                .preferQuietRoom(true)
+                .items(List.of(item("item-1", "rt-std")))
+                .build();
+
+        Room candidate = room("r-301", "301", 3, note);
+        var result = assigner.suggestAssignments(booking, Map.of("rt-std", List.of(candidate)));
+
+        assertEquals(candidate, result.assignedByItemId().get("item-1"));
+        assertEquals(List.of("Trống sạch & không trùng lịch", "Chưa xác nhận độ yên tĩnh"),
+                result.reasonsByItemId().get("item-1"));
     }
 
     @Test
@@ -100,5 +123,43 @@ class RoomAutoAssignerTest {
         assertEquals(3, assigned2.getFloor());
         assertNotEquals(assigned1.getId(), assigned2.getId());
         assertEquals(1, Math.abs(assigner.extractRoomOrdinal(assigned1) - assigner.extractRoomOrdinal(assigned2)));
+    }
+
+    @Test
+    void viewPreferencePrioritizesMatchingRoomViewAndInheritsRoomTypeView() {
+        RoomType deluxeType = RoomType.builder()
+                .roomTypeId("rt-dlx")
+                .viewType(RoomViewType.CITY)
+                .build();
+
+        Room roomCityHigh = Room.builder()
+                .roomId("r-502")
+                .roomNumber("502")
+                .floor(5)
+                .roomType(deluxeType) // kế thừa CITY từ RoomType
+                .status(RoomStatus.VACANT_CLEAN)
+                .active(true)
+                .build();
+
+        Room roomOceanFloor4 = Room.builder()
+                .roomId("r-401")
+                .roomNumber("401")
+                .floor(4)
+                .roomType(deluxeType)
+                .viewType(RoomViewType.OCEAN) // ghi đè riêng OCEAN
+                .status(RoomStatus.VACANT_CLEAN)
+                .active(true)
+                .build();
+
+        Booking booking = Booking.builder()
+                .bookingId("bk-view")
+                .floorPreference(FloorPreference.HIGH)
+                .viewPreference(RoomViewType.OCEAN)
+                .items(List.of(item("item-1", "rt-dlx")))
+                .build();
+
+        var result = assigner.suggestAssignments(booking, Map.of("rt-dlx", List.of(roomCityHigh, roomOceanFloor4)));
+        assertEquals("401", result.assignedByItemId().get("item-1").getRoomNumber());
+        assertTrue(result.reasonsByItemId().get("item-1").contains("Khớp ưu tiên Hướng biển"));
     }
 }

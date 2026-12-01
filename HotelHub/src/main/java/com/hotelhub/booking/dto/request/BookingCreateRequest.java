@@ -2,6 +2,7 @@ package com.hotelhub.booking.dto.request;
 
 import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.booking.domain.SourceType;
+import com.hotelhub.property.domain.RoomViewType;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -43,6 +44,8 @@ public class BookingCreateRequest {
 
     @Builder.Default
     private FloorPreference floorPreference = FloorPreference.ANY;
+
+    private RoomViewType viewPreference;
 
     @Builder.Default
     private boolean preferAdjacentRooms = false;

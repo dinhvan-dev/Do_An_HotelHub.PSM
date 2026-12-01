@@ -1,5 +1,7 @@
 package com.hotelhub.property.dto.response;
 
+import com.hotelhub.property.domain.RoomViewType;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -16,6 +18,7 @@ public record RoomTypeResponse(
         String roomCategoryName,
         Integer tierLevel,
         String bedConfiguration,
+        RoomViewType viewType,
         BigDecimal basePrice,
         Integer maxOccupancy,
         Integer extraAdultsAllowed,

@@ -18,13 +18,13 @@ import java.util.Optional;
 @Repository
 public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecificationExecutor<Room> {
 
-    // Eager fetch RoomType khi tìm theo ID để mapper không bị Lazy Exception
-    @EntityGraph(attributePaths = {"roomType"})
+    // Eager fetch RoomType & RoomCategory khi tìm theo ID để mapper không bị Lazy Exception
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
     @Query("SELECT r FROM Room r WHERE r.roomId = :id AND r.deleted = false")
     Optional<Room> findByIdAndDeletedFalse(@Param("id") String id);    
 
-    // Eager fetch RoomType khi tìm theo số phòng để mapper không bị Lazy Exception
-    @EntityGraph(attributePaths = {"roomType"})
+    // Eager fetch RoomType & RoomCategory khi tìm theo số phòng để mapper không bị Lazy Exception
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
     Optional<Room> findByRoomNumberAndDeletedFalse(String roomNumber);
 
     boolean existsByRoomNumberAndDeletedFalse(String roomNumber);
@@ -45,19 +45,20 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
     );
 
     /**
-     * Tìm phòng khả dụng: Phải đang ACTIVE và chưa bị xóa (kèm RoomType)
+     * Tìm phòng khả dụng: Phải đang ACTIVE và chưa bị xóa (kèm RoomType & RoomCategory)
+     * Sắp xếp tự nhiên theo Tầng -> Độ dài số phòng -> Số phòng
      */
-    @EntityGraph(attributePaths = {"roomType"})
-    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false ORDER BY r.floor ASC, r.roomNumber ASC")
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
+    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
     List<Room> findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId, @Param("status") RoomStatus status);
 
     @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.deleted = false")
     long countByRoomTypeIdAndDeletedFalse(@Param("roomTypeId") String roomTypeId);
 
     /**
-     * Tải danh sách phòng kèm luôn RoomType trong 1 QUERY DUY NHẤT (Chống N+1)
+     * Tải danh sách phòng kèm luôn RoomType & RoomCategory trong 1 QUERY DUY NHẤT (Chống N+1)
      */
-    @EntityGraph(attributePaths = {"roomType"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
     @Query("SELECT r FROM Room r " +
             "WHERE (:status IS NULL OR r.status = :status) " +
             "AND (:floor IS NULL OR r.floor = :floor) " +
@@ -74,18 +75,29 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
 
     long countByStatusAndDeletedFalse(RoomStatus status);
 
-    @EntityGraph(attributePaths = {"roomType"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
     @Query("SELECT r FROM Room r " +
             "WHERE (:status IS NULL OR r.status = :status) " +
             "AND (:floor IS NULL OR r.floor = :floor) " +
             "AND (:roomTypeId IS NULL OR r.roomType.roomTypeId = :roomTypeId) " +
             "AND r.deleted = false AND r.active = true " +
-            "ORDER BY r.floor ASC, r.roomNumber ASC")
+            "ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
     List<Room> findRoomsForFloorPlan(
             @Param("status") RoomStatus status,
             @Param("floor") Integer floor,
             @Param("roomTypeId") String roomTypeId
     );
+
+    /**
+     * Danh sách phòng công khai thuộc 1 Loại phòng đang mở bán (phục vụ khách xem ảnh & hướng nhìn từng phòng)
+     */
+    @EntityGraph(attributePaths = {"roomType"})
+    @Query("SELECT r FROM Room r " +
+            "WHERE r.roomType.roomTypeId = :roomTypeId " +
+            "AND r.active = true AND r.deleted = false " +
+            "AND r.roomType.active = true AND r.roomType.deleted = false " +
+            "ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
+    List<Room> findPublicShowcaseRoomsByRoomType(@Param("roomTypeId") String roomTypeId);
 
 
     /**

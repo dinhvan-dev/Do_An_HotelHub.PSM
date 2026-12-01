@@ -60,7 +60,7 @@ spring:
   servlet:
     multipart:
       max-file-size: 10MB
-      max-request-size: 50MB
+      max-request-size: 51MB # 50 MB nội dung ảnh và phần bao multipart
 
 jwt:
   secret: "${JWT_SECRET:V*J);v%b5BOsDfccqfAknb<ga!f43IIB+4L>tt}bDQqmO5N5wb8:l4VlmsMTs95*}KJI@7_3)gga8;9{;sH+k39pI9gO1rQ7YbNiomO]KMQm7mK<V{KULl9o@@ke+7(d}"

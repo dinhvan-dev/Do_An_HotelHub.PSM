@@ -4,6 +4,7 @@ import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.property.domain.Room;
+import com.hotelhub.property.domain.RoomViewType;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
@@ -20,13 +21,21 @@ public class RoomAutoAssigner {
 
     private static final Pattern NUMBER_PATTERN = Pattern.compile("(\\d+)");
 
-    private static final List<String> QUIET_KEYWORDS = List.of(
-            "yên tĩnh", "yen tinh", "quiet", "góc", "goc", "cuối hành lang", "cuoi hanh lang", "corner"
+    private static final Pattern QUIET_NOTE = Pattern.compile(
+            "\\b(?:yên tĩnh|yen tinh|quiet)\\b", Pattern.UNICODE_CHARACTER_CLASS
+    );
+    private static final Pattern QUIET_LOCATION_NOTE = Pattern.compile(
+            "\\b(?:góc|goc|cuối hành lang|cuoi hanh lang|corner)\\b", Pattern.UNICODE_CHARACTER_CLASS
+    );
+    private static final Pattern NOISY_NOTE = Pattern.compile(
+            "\\b(?:không yên tĩnh|khong yen tinh|not quiet|ồn|phong on|noisy|mặt đường|mat duong|gần sảnh|gan sanh"
+                    + "|(?:gần|gan|cạnh|canh|sát|sat) (?:thang máy|thang may)|near (?:the )?(?:elevator|lift))\\b",
+            Pattern.UNICODE_CHARACTER_CLASS
     );
 
-    private static final List<String> NOISY_KEYWORDS = List.of(
-            "thang máy", "thang may", "elevator", "lift", "ồn", "on", "mặt đường", "mat duong", "noisy", "gần sảnh"
-    );
+    private enum NoiseEvidence {
+        QUIET, QUIET_LOCATION, NOISY, UNKNOWN
+    }
 
     public record AssignmentResult(
             Map<String, Room> assignedByItemId,
@@ -239,14 +248,39 @@ public class RoomAutoAssigner {
         }
 
         if (booking.isPreferQuietRoom()) {
-            String note = room.getNote() != null ? room.getNote().toLowerCase(Locale.ROOT) : "";
-            boolean isQuiet = QUIET_KEYWORDS.stream().anyMatch(note::contains);
-            boolean isNoisy = NOISY_KEYWORDS.stream().anyMatch(note::contains);
-            if (isQuiet) score += 35;
-            if (isNoisy) score -= 45;
+            score += switch (getNoiseEvidence(room)) {
+                case QUIET, QUIET_LOCATION -> 35;
+                case NOISY -> -45;
+                case UNKNOWN -> 0;
+            };
+        }
+
+        if (booking.getViewPreference() != null) {
+            RoomViewType effectiveView = resolveEffectiveView(room);
+            if (effectiveView == booking.getViewPreference()) {
+                score += 55;
+            }
         }
 
         return score;
+    }
+
+    public static RoomViewType resolveEffectiveView(Room room) {
+        if (room == null) {
+            return null;
+        }
+        if (room.getViewType() != null) {
+            return room.getViewType();
+        }
+        return room.getRoomType() != null ? room.getRoomType().getViewType() : null;
+    }
+
+    private static NoiseEvidence getNoiseEvidence(Room room) {
+        String note = room.getNote() != null ? room.getNote().toLowerCase(Locale.ROOT) : "";
+        if (NOISY_NOTE.matcher(note).find()) return NoiseEvidence.NOISY;
+        if (QUIET_NOTE.matcher(note).find()) return NoiseEvidence.QUIET;
+        if (QUIET_LOCATION_NOTE.matcher(note).find()) return NoiseEvidence.QUIET_LOCATION;
+        return NoiseEvidence.UNKNOWN;
     }
 
     private List<String> buildReasons(
@@ -280,10 +314,20 @@ public class RoomAutoAssigner {
         }
 
         if (booking.isPreferQuietRoom()) {
-            String note = picked.getNote() != null ? picked.getNote().toLowerCase(Locale.ROOT) : "";
-            boolean isNoisy = NOISY_KEYWORDS.stream().anyMatch(note::contains);
-            if (!isNoisy) {
-                reasons.add("Phù hợp yêu cầu phòng yên tĩnh");
+            reasons.add(getNoiseEvidence(picked) == NoiseEvidence.QUIET
+                    ? "Phù hợp yêu cầu phòng yên tĩnh"
+                    : "Chưa xác nhận độ yên tĩnh");
+        }
+
+        if (booking.getViewPreference() != null) {
+            RoomViewType pickedView = resolveEffectiveView(picked);
+            if (pickedView == booking.getViewPreference()) {
+                reasons.add("Khớp ưu tiên " + pickedView.getDisplayName());
+            } else if (pickedView != null) {
+                reasons.add("Hiện phòng này có " + pickedView.getDisplayName()
+                        + " (không còn phòng " + booking.getViewPreference().getDisplayName() + ")");
+            } else {
+                reasons.add("Chưa ghi nhận hướng nhìn (khách ưu tiên " + booking.getViewPreference().getDisplayName() + ")");
             }
         }
 

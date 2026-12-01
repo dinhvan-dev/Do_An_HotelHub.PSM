@@ -1,6 +1,7 @@
 package com.hotelhub.booking.domain;
 
 import com.hotelhub.common.domain.BaseEntity;
+import com.hotelhub.property.domain.RoomViewType;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
@@ -76,6 +77,10 @@ public class Booking extends BaseEntity {
         @Column(name = "floor_preference", nullable = false, length = 20)
         @Builder.Default
         private FloorPreference floorPreference = FloorPreference.ANY; // Sở thích tầng (ANY / HIGH / LOW)
+
+        @Enumerated(EnumType.STRING)
+        @Column(name = "view_preference", length = 30)
+        private RoomViewType viewPreference; // Sở thích hướng nhìn (null = bất kỳ)
 
         @Column(name = "prefer_adjacent_rooms", nullable = false)
         @Builder.Default

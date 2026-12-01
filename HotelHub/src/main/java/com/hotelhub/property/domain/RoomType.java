@@ -3,6 +3,7 @@ package com.hotelhub.property.domain;
 import com.hotelhub.common.domain.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -54,6 +55,10 @@ public class RoomType extends BaseEntity {
         @Column(name = "bed_configuration", length = 50)
         private String bedConfiguration; // Cấu hình giường VD: 1 Giường King, 2 Giường đơn Twin
 
+        @Enumerated(EnumType.STRING)
+        @Column(name = "view_type", length = 30)
+        private RoomViewType viewType; // Hướng nhìn mặc định của loại phòng (OCEAN, CITY, GARDEN...)
+
         @Column(name = "base_price", nullable = false, precision = 12, scale = 2)
         private BigDecimal basePrice; // giá cơ bản loại phòng
 
@@ -71,7 +76,7 @@ public class RoomType extends BaseEntity {
         @Column(name = "size_m2")
         private Double sizeM2; // diện tích loại phòng
 
-        @Column(name = "cover_image_url")
+        @Column(name = "cover_image_url", length = 500)
         private String coverImageUrl; // ảnh đại diện loại phòng
 
         @Builder.Default
@@ -79,16 +84,18 @@ public class RoomType extends BaseEntity {
         private boolean active = true; // trạng thái hoạt động
 
         @Builder.Default
+        @BatchSize(size = 50)
         @ElementCollection(fetch = FetchType.LAZY)
         @CollectionTable(name = "room_type_amenities", joinColumns = @JoinColumn(name = "room_type_id"))
         @Column(name = "amenity", nullable = false, length = 100)
         private Set<String> amenities = new HashSet<>(); // tiện ích loại phòng
 
         @Builder.Default
+        @BatchSize(size = 50)
         @ElementCollection(fetch = FetchType.LAZY)
         @CollectionTable(name = "room_type_images", joinColumns = @JoinColumn(name = "room_type_id"))
         @OrderColumn(name = "display_order")
-        @Column(name = "image_url", nullable = false)
+        @Column(name = "image_url", nullable = false, length = 500)
         private List<String> galleryImages = new ArrayList<>(); // ảnh loại phòng
 
         // Phí nhận phòng sớm theo mỗi giờ (VD: 50.000 VNĐ / giờ)

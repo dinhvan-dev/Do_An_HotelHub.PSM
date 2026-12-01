@@ -1,5 +1,6 @@
 package com.hotelhub.property.dto.request.roomtype;
 
+import com.hotelhub.property.domain.RoomViewType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -11,6 +12,8 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -32,6 +35,8 @@ public record RoomTypeCreateRequest(
 
         @Size(max = 50, message = "Thông tin cấu hình giường không vượt quá 50 ký tự")
         String bedConfiguration,
+
+        RoomViewType viewType,
 
         @NotNull(message = "Giá cơ bản không được để trống")
         @DecimalMin(value = "0.0", inclusive = false, message = "Giá cơ bản phải lớn hơn 0")
@@ -55,23 +60,43 @@ public record RoomTypeCreateRequest(
         @Max(value = 1000, message = "Diện tích phòng không vượt quá 1000 m2")
         Double sizeM2,
 
+        @Size(max = 500, message = "Đường dẫn ảnh đại diện không vượt quá 500 ký tự")
         String coverImageUrl,
 
         Boolean active,
 
-        Set<String> amenities,
+        Set<@NotBlank(message = "Tiện ích không được để trống") @Size(max = 100) String> amenities,
 
-        List<String> galleryImages
+        List<@NotBlank(message = "Đường dẫn ảnh không được để trống") @Size(max = 500) String> galleryImages
 ) {
     public RoomTypeCreateRequest {
         name = (name != null) ? name.trim() : null;
         code = (code != null) ? code.trim().toUpperCase() : null;
         roomCategoryId = (roomCategoryId != null && !roomCategoryId.isBlank()) ? roomCategoryId.trim() : null;
         bedConfiguration = (bedConfiguration != null && !bedConfiguration.isBlank()) ? bedConfiguration.trim() : null;
+        coverImageUrl = (coverImageUrl != null && !coverImageUrl.isBlank()) ? coverImageUrl.trim() : null;
         if (extraAdultsAllowed == null) extraAdultsAllowed = 0;
         if (extraChildrenAllowed == null) extraChildrenAllowed = 0;
         if (active == null) active = true;
-        if (amenities == null) amenities = Set.of();
-        if (galleryImages == null) galleryImages = List.of();
+
+        LinkedHashSet<String> normalizedAmenities = new LinkedHashSet<>();
+        if (amenities != null) {
+            for (String item : amenities) {
+                if (item != null && !item.isBlank()) {
+                    normalizedAmenities.add(item.trim());
+                }
+            }
+        }
+        amenities = normalizedAmenities;
+
+        LinkedHashSet<String> normalizedGallery = new LinkedHashSet<>();
+        if (galleryImages != null) {
+            for (String img : galleryImages) {
+                if (img != null && !img.isBlank()) {
+                    normalizedGallery.add(img.trim());
+                }
+            }
+        }
+        galleryImages = new ArrayList<>(normalizedGallery);
     }
 }

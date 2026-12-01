@@ -5,9 +5,11 @@ import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.request.RoomStatusUpdateRequest;
 import com.hotelhub.property.dto.request.room.RoomRequest;
 import com.hotelhub.property.dto.response.FloorPlanResponse;
+import com.hotelhub.property.dto.response.PublicRoomShowcaseResponse;
 import com.hotelhub.property.dto.response.RoomResponse;
 import com.hotelhub.property.dto.response.RoomSummaryResponse;
 import com.hotelhub.property.exception.PropertyErrorCode;
@@ -279,6 +281,32 @@ public class RoomServiceImpl implements RoomService {
                 maintenance,
                 occupancyRate
         );
+    }
+
+    @Override
+    public List<PublicRoomShowcaseResponse> getPublicRoomShowcaseByRoomType(String roomTypeId, RoomViewType viewType) {
+        findActiveRoomType(roomTypeId);
+        List<Room> rooms = roomRepository.findPublicShowcaseRoomsByRoomType(roomTypeId);
+        return rooms.stream()
+                .map(room -> {
+                    RoomViewType effectiveView = propertyMapper.resolveEffectiveView(room);
+                    String effectiveCover = propertyMapper.resolveEffectiveCoverImage(room);
+                    List<String> effectiveGallery = propertyMapper.resolveEffectiveGalleryImages(room);
+                    boolean hasCustomImages = (room.getCoverImageUrl() != null && !room.getCoverImageUrl().isBlank())
+                            || (room.getGalleryImages() != null && !room.getGalleryImages().isEmpty());
+                    return new PublicRoomShowcaseResponse(
+                            room.getId(),
+                            room.getId(),
+                            room.getRoomNumber(),
+                            room.getFloor(),
+                            effectiveView,
+                            effectiveCover,
+                            effectiveGallery,
+                            hasCustomImages
+                    );
+                })
+                .filter(dto -> viewType == null || dto.viewType() == viewType)
+                .toList();
     }
 
     private Room findEntityById(String id) {

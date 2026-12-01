@@ -3,6 +3,7 @@ package com.hotelhub.common.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.property.config.PropertyCacheConfig;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.response.RoomCategoryResponse;
 import com.hotelhub.property.dto.response.RoomTypeResponse;
 import org.junit.jupiter.api.Test;
@@ -63,7 +64,7 @@ class RedisCacheConfigTest {
         );
         RoomTypeResponse roomType = new RoomTypeResponse(
                 "rt-1", "rt-1", "Standard Nature Room", "RT_STD", "Desc",
-                "cat-1", "STD", "Standard", 1, "1 Queen",
+                "cat-1", "STD", "Standard", 1, "1 Queen", RoomViewType.GARDEN,
                 new BigDecimal("500000"), 2, 1, 1, 26.0, "https://img/std.jpg", true,
                 new LinkedHashSet<>(List.of("Wi-Fi", "TV")),
                 new ArrayList<>(List.of("https://img/std.jpg")),

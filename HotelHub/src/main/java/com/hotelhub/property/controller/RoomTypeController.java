@@ -2,9 +2,12 @@ package com.hotelhub.property.controller;
 
 import com.hotelhub.common.response.ApiResponse;
 import com.hotelhub.common.response.PageResponse;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.request.roomtype.RoomTypeCreateRequest;
 import com.hotelhub.property.dto.request.roomtype.RoomTypeUpdateRequest;
+import com.hotelhub.property.dto.response.PublicRoomShowcaseResponse;
 import com.hotelhub.property.dto.response.RoomTypeResponse;
+import com.hotelhub.property.service.RoomService;
 import com.hotelhub.property.service.RoomTypeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +28,7 @@ import java.util.List;
 public class RoomTypeController {
 
     private final RoomTypeService roomTypeService;
+    private final RoomService roomService;
 
     // =========================================================================
     // PUBLIC APIS (KHÁCH HÀNG & MỌI USER ĐỀU XEM ĐƯỢC)
@@ -43,6 +47,17 @@ public class RoomTypeController {
     @GetMapping("/{id:[a-fA-F0-9\\-]{36}}")
     public ApiResponse<RoomTypeResponse> getRoomTypeById(@PathVariable String id) {
         return ApiResponse.success(roomTypeService.getRoomTypeById(id));
+    }
+
+    /**
+     * Trưng bày công khai các phòng thực tế (số phòng, tầng, hướng nhìn, ảnh riêng) thuộc 1 Loại phòng
+     */
+    @GetMapping("/{id:[a-fA-F0-9\\-]{36}}/rooms")
+    public ApiResponse<List<PublicRoomShowcaseResponse>> getPublicRoomsByRoomType(
+            @PathVariable String id,
+            @RequestParam(required = false) RoomViewType viewType
+    ) {
+        return ApiResponse.success(roomService.getPublicRoomShowcaseByRoomType(id, viewType));
     }
 
     @GetMapping("/code/{code}")
@@ -68,7 +83,7 @@ public class RoomTypeController {
     @GetMapping("/admin")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public ApiResponse<PageResponse<RoomTypeResponse>> getAllRoomTypes(
-            @ParameterObject @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+            @ParameterObject @PageableDefault(size = 20, sort = "basePrice", direction = Sort.Direction.ASC) Pageable pageable
     ) {
         return ApiResponse.success(roomTypeService.getAllRoomTypes(pageable));
     }

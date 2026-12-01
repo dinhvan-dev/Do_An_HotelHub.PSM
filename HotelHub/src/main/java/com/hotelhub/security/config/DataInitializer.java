@@ -4,6 +4,7 @@ import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomCategory;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.repository.RoomCategoryRepository;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
@@ -130,7 +131,7 @@ public class DataInitializer implements CommandLineRunner {
         RoomType rtStd = roomTypeRepository.save(createRoomType(
                 "RT_STD", "Standard Nature Room",
                 "Phòng tiêu chuẩn ấm cúng giữa khu vườn nhiệt đới xanh mát, đầy đủ tiện nghi thiết yếu cho kỳ nghỉ thư thái.",
-                catStd, "1 Giường Queen", new BigDecimal("500000"),
+                catStd, "1 Giường Queen", RoomViewType.GARDEN, new BigDecimal("500000"),
                 2, 1, 1, 26.0, imgStd,
                 List.of("Wi-Fi tốc độ cao", "Điều hòa 2 chiều", "Smart TV 4K", "Bình nước nóng"),
                 new BigDecimal("50000"), new BigDecimal("80000")
@@ -139,7 +140,7 @@ public class DataInitializer implements CommandLineRunner {
         RoomType rtSup = roomTypeRepository.save(createRoomType(
                 "RT_SUP", "Superior Garden & City View",
                 "Phòng cao cấp hướng tầm nhìn vườn sinh thái và phố biển thoáng đãng, giường King size êm ái cùng minibar miễn phí.",
-                catSup, "1 Giường King hoặc 2 Giường Twin", new BigDecimal("850000"),
+                catSup, "1 Giường King hoặc 2 Giường Twin", RoomViewType.CITY, new BigDecimal("850000"),
                 2, 1, 1, 34.0, imgSup,
                 List.of("View vườn & biển", "Giường King Size", "Minibar miễn phí nước", "Bồn tắm đứng"),
                 new BigDecimal("70000"), new BigDecimal("100000")
@@ -148,7 +149,7 @@ public class DataInitializer implements CommandLineRunner {
         RoomType rtDlx = roomTypeRepository.save(createRoomType(
                 "RT_DLX", "Deluxe Ocean View Balcony",
                 "Không gian nghỉ dưỡng sang trọng có ban công riêng nhìn thẳng ra biển, bồn tắm nằm cao cấp và bữa sáng buffet.",
-                catDlx, "1 Giường King hướng biển", new BigDecimal("1500000"),
+                catDlx, "1 Giường King hướng biển", RoomViewType.OCEAN, new BigDecimal("1500000"),
                 3, 1, 2, 48.0, imgDlx,
                 List.of("Ban công hướng biển", "Bồn tắm nằm cao cấp", "Bữa sáng buffet", "Smart TV 4K"),
                 new BigDecimal("100000"), new BigDecimal("150000")
@@ -157,7 +158,7 @@ public class DataInitializer implements CommandLineRunner {
         RoomType rtSut = roomTypeRepository.save(createRoomType(
                 "RT_SUT", "Executive Presidential Ocean Suite",
                 "Căn hộ Suite hoàng gia đẳng cấp thượng lưu với phòng khách riêng biệt, quầy bar cá nhân và đặc quyền phục vụ 24/7.",
-                catSut, "1 Giường Super King + Phòng khách riêng", new BigDecimal("2800000"),
+                catSut, "1 Giường Super King + Phòng khách riêng", RoomViewType.OCEAN, new BigDecimal("2800000"),
                 4, 2, 2, 88.0, imgSut,
                 List.of("Phòng khách riêng", "Quầy bar mini", "Check-in tại phòng", "Dịch vụ quản gia 24/7"),
                 new BigDecimal("150000"), new BigDecimal("200000")
@@ -190,7 +191,7 @@ public class DataInitializer implements CommandLineRunner {
 
     private RoomType createRoomType(
             String code, String name, String description, RoomCategory category,
-            String bedConfiguration, BigDecimal basePrice,
+            String bedConfiguration, RoomViewType viewType, BigDecimal basePrice,
             int maxOccupancy, int extraAdultsAllowed, int extraChildrenAllowed,
             double sizeM2, String coverImageUrl, List<String> amenities,
             BigDecimal earlyCheckinHourlyFee, BigDecimal lateCheckoutHourlyFee) {
@@ -200,6 +201,7 @@ public class DataInitializer implements CommandLineRunner {
         roomType.setDescription(description);
         roomType.setRoomCategory(category);
         roomType.setBedConfiguration(bedConfiguration);
+        roomType.setViewType(viewType);
         roomType.setBasePrice(basePrice);
         roomType.setMaxOccupancy(maxOccupancy);
         roomType.setExtraAdultsAllowed(extraAdultsAllowed);

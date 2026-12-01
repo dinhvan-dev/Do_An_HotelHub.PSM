@@ -28,6 +28,7 @@ import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomCategory;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
+import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.response.RoomResponse;
 import com.hotelhub.property.exception.PropertyErrorCode;
 import com.hotelhub.property.mapper.PropertyMapper;
@@ -107,6 +108,7 @@ public class BookingServiceImpl implements BookingService {
                 request.isWaitForOnlinePayment(),
                 false,
                 request.getFloorPreference(),
+                request.getViewPreference(),
                 request.isPreferAdjacentRooms(),
                 request.isPreferQuietRoom(),
                 request.getSpecialRequests()
@@ -137,6 +139,7 @@ public class BookingServiceImpl implements BookingService {
                 request.isPayDepositOnline(),
                 true,
                 request.getFloorPreference(),
+                request.getViewPreference(),
                 request.isPreferAdjacentRooms(),
                 request.isPreferQuietRoom(),
                 request.getSpecialRequests()
@@ -153,6 +156,7 @@ public class BookingServiceImpl implements BookingService {
             boolean payDepositOnline,
             boolean isGuestSelfService,
             FloorPreference floorPreference,
+            RoomViewType viewPreference,
             boolean preferAdjacentRooms,
             boolean preferQuietRoom,
             String specialRequests
@@ -236,6 +240,7 @@ public class BookingServiceImpl implements BookingService {
                 booking.setCheckOutDate(checkOutDate);
                 booking.setSourceType(sourceType != null ? sourceType : SourceType.DIRECT);
                 booking.setFloorPreference(floorPreference != null ? floorPreference : FloorPreference.ANY);
+                booking.setViewPreference(viewPreference);
                 booking.setPreferAdjacentRooms(preferAdjacentRooms);
                 booking.setPreferQuietRoom(preferQuietRoom);
                 booking.setSpecialRequests(specialRequests);
@@ -516,6 +521,7 @@ public class BookingServiceImpl implements BookingService {
                 .bookingId(booking.getId())
                 .bookingCode(booking.getBookingCode())
                 .floorPreference(booking.getFloorPreference())
+                .viewPreference(booking.getViewPreference())
                 .preferAdjacentRooms(booking.isPreferAdjacentRooms())
                 .preferQuietRoom(booking.isPreferQuietRoom())
                 .specialRequests(booking.getSpecialRequests())
@@ -824,12 +830,14 @@ public class BookingServiceImpl implements BookingService {
                     .roomCategoryName(category != null ? category.getName() : null)
                     .tierLevel(category != null ? category.getTierLevel() : null)
                     .bedConfiguration(rt.getBedConfiguration())
+                    .viewType(rt.getViewType())
                     .basePrice(rt.getBasePrice())
                     .maxOccupancy(rt.getMaxOccupancy())
                     .extraAdultsAllowed(rt.getExtraAdultsAllowed())
                     .extraChildrenAllowed(rt.getExtraChildrenAllowed())
                     .sizeM2(rt.getSizeM2())
                     .coverImageUrl(rt.getCoverImageUrl())
+                    .galleryImages(rt.getGalleryImages() != null ? new ArrayList<>(rt.getGalleryImages()) : List.of())
                     .description(rt.getDescription())
                     .amenities(rt.getAmenities() != null ? new LinkedHashSet<>(rt.getAmenities()) : Set.of())
                     .totalRoomsCount((int) totalPhysical)

@@ -1,11 +1,16 @@
 package com.hotelhub.property.dto.request.room;
 
+import com.hotelhub.property.domain.RoomViewType;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 public record RoomRequest(
 
@@ -22,14 +27,42 @@ public record RoomRequest(
         @NotBlank(message = "Loại phòng không được để trống")
         String roomTypeId,
 
+        RoomViewType viewType,
+
         @Size(max = 500, message = "Ghi chú không dài quá 500 ký tự")
         String note,
 
-        Boolean active
+        Boolean active,
+
+        @Size(max = 500, message = "Đường dẫn ảnh đại diện không vượt quá 500 ký tự")
+        String coverImageUrl,
+
+        List<@NotBlank(message = "Đường dẫn ảnh không được để trống") @Size(max = 500, message = "Đường dẫn ảnh không vượt quá 500 ký tự") String> galleryImages
 ) {
+    public RoomRequest(String roomNumber, Integer floor, String roomTypeId, String note, Boolean active) {
+        this(roomNumber, floor, roomTypeId, null, note, active, null, null);
+    }
+
+    public RoomRequest(
+            String roomNumber, Integer floor, String roomTypeId, String note, Boolean active,
+            String coverImageUrl, List<String> galleryImages
+    ) {
+        this(roomNumber, floor, roomTypeId, null, note, active, coverImageUrl, galleryImages);
+    }
+
     public RoomRequest {
         roomNumber = (roomNumber != null) ? roomNumber.trim() : null;
         note = (note != null) ? note.trim() : null;
         if (active == null) active = true;
+        coverImageUrl = (coverImageUrl != null && !coverImageUrl.isBlank()) ? coverImageUrl.trim() : null;
+        if (galleryImages != null) {
+            LinkedHashSet<String> normalized = new LinkedHashSet<>();
+            for (String img : galleryImages) {
+                if (img != null && !img.isBlank()) {
+                    normalized.add(img.trim());
+                }
+            }
+            galleryImages = new ArrayList<>(normalized);
+        }
     }
 }

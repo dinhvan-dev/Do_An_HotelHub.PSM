@@ -21,6 +21,10 @@ spring:
       ddl-auto: validate
     show-sql: false
 
+  flyway:
+    enabled: true
+    baseline-version: 1 # Schema đang có trước khi Flyway quản lý migration
+
   data:
     redis:
       host: ${REDIS_HOST:redis-prod}

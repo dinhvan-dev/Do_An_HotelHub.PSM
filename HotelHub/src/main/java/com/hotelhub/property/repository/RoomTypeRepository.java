@@ -53,18 +53,21 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
 
     /**
      * Lấy danh sách đang kinh doanh cho trang chủ (chỉ lấy loại phòng active, chưa xóa và hạng phòng cha cũng phải đang active)
+     * Sắp xếp ổn định theo Bậc hạng phòng -> Giá cơ bản -> Tên loại phòng
      */
     @EntityGraph(attributePaths = {"roomCategory", "amenities"})
     @Query("SELECT rt FROM RoomType rt LEFT JOIN rt.roomCategory rc " +
             "WHERE rt.active = true AND rt.deleted = false " +
-            "AND (rc IS NULL OR (rc.active = true AND rc.deleted = false))")
+            "AND (rc IS NULL OR (rc.active = true AND rc.deleted = false)) " +
+            "ORDER BY COALESCE(rc.tierLevel, 999) ASC, rt.basePrice ASC, rt.name ASC")
     List<RoomType> findAllByActiveTrueAndDeletedFalse();
 
     @EntityGraph(attributePaths = {"roomCategory", "amenities"})
     @Query("SELECT rt FROM RoomType rt LEFT JOIN rt.roomCategory rc " +
             "WHERE rt.active = true AND rt.deleted = false " +
             "AND (rc IS NULL OR (rc.active = true AND rc.deleted = false)) " +
-            "AND (:roomCategoryId IS NULL OR rc.categoryId = :roomCategoryId)")
+            "AND (:roomCategoryId IS NULL OR rc.categoryId = :roomCategoryId) " +
+            "ORDER BY COALESCE(rc.tierLevel, 999) ASC, rt.basePrice ASC, rt.name ASC")
     List<RoomType> findActiveByCategory(@Param("roomCategoryId") String roomCategoryId);
 
     /**
@@ -79,7 +82,8 @@ public interface RoomTypeRepository extends JpaRepository<RoomType, String>,
             "AND (rt.maxOccupancy + rt.extraAdultsAllowed >= :adults) " +
             "AND (rt.extraChildrenAllowed >= :children) " +
             "AND (:minPrice IS NULL OR rt.basePrice >= :minPrice) " +
-            "AND (:maxPrice IS NULL OR rt.basePrice <= :maxPrice)")
+            "AND (:maxPrice IS NULL OR rt.basePrice <= :maxPrice) " +
+            "ORDER BY COALESCE(rc.tierLevel, 999) ASC, rt.basePrice ASC, rt.name ASC")
     List<RoomType> findAvailableRoomTypes(
             @Param("roomCategoryId") String roomCategoryId,
             @Param("adults") int adults,
