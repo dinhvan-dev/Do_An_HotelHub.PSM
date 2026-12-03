@@ -83,4 +83,27 @@ public interface BookingItemRepository extends JpaRepository<BookingItem, String
             @Param("checkInDate") LocalDate checkInDate,
             @Param("checkOutDate") LocalDate checkOutDate
     );
+
+    /**
+     * Tương tự findConflictingRoomIds nhưng loại trừ chính đơn đặt phòng hiện tại
+     * (tránh việc phòng mà khách đã chọn trước trong đơn tự xung đột với chính nó khi gợi ý Check-in).
+     */
+    @Query("""
+        SELECT DISTINCT bi.roomId FROM BookingItem bi
+        JOIN bi.booking b
+        WHERE bi.roomId IN :roomIds
+          AND (:excludeBookingId IS NULL OR b.bookingId <> :excludeBookingId)
+          AND b.status IN :statuses
+          AND b.checkInDate < :checkOutDate
+          AND b.checkOutDate > :checkInDate
+          AND b.deleted = false
+          AND bi.deleted = false
+    """)
+    List<String> findConflictingRoomIdsExcludingBooking(
+            @Param("roomIds") Collection<String> roomIds,
+            @Param("excludeBookingId") String excludeBookingId,
+            @Param("statuses") Collection<BookingStatus> statuses,
+            @Param("checkInDate") LocalDate checkInDate,
+            @Param("checkOutDate") LocalDate checkOutDate
+    );
 }

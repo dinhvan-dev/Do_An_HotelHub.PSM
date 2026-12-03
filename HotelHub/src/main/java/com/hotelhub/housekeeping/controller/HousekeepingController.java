@@ -1,16 +1,20 @@
 package com.hotelhub.housekeeping.controller;
 
 import com.hotelhub.common.response.ApiResponse;
+import com.hotelhub.housekeeping.dto.request.AssignTaskRequest;
 import com.hotelhub.housekeeping.dto.request.CompleteTaskRequest;
 import com.hotelhub.housekeeping.dto.request.CreateTaskRequest;
 import com.hotelhub.housekeeping.dto.response.HousekeepingTaskResponse;
+import com.hotelhub.housekeeping.dto.response.MinibarProduct;
 import com.hotelhub.housekeeping.dto.response.RoomCleaningSummaryResponse;
 import com.hotelhub.housekeeping.enums.TaskStatus;
 import com.hotelhub.housekeeping.service.HousekeepingService;
+import com.hotelhub.security.domain.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -37,8 +41,9 @@ public class HousekeepingController {
      */
     @PatchMapping("/tasks/{taskId}/start")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'HOUSEKEEPER')")
-    public ApiResponse<HousekeepingTaskResponse> startCleaning(@PathVariable String taskId) {
-        return ApiResponse.success("Đã bắt đầu dọn phòng", housekeepingService.startCleaning(taskId));
+    public ApiResponse<HousekeepingTaskResponse> startCleaning(@PathVariable String taskId,
+            @AuthenticationPrincipal CustomUserDetails employee) {
+        return ApiResponse.success("Đã bắt đầu công việc", housekeepingService.startCleaning(taskId, employee));
     }
 
     /**
@@ -48,9 +53,47 @@ public class HousekeepingController {
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'HOUSEKEEPER')")
     public ApiResponse<HousekeepingTaskResponse> completeCleaning(
             @PathVariable String taskId,
+            @AuthenticationPrincipal CustomUserDetails employee,
             @Valid @RequestBody(required = false) CompleteTaskRequest request) {
-        return ApiResponse.success("Hoàn tất dọn phòng, phòng đã sẵn sàng đón khách",
-                housekeepingService.completeCleaning(taskId, request));
+        return ApiResponse.success("Đã hoàn tất công việc",
+                housekeepingService.completeCleaning(taskId, request, employee));
+    }
+
+    @PatchMapping("/tasks/{taskId}/assign")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<HousekeepingTaskResponse> assignTask(@PathVariable String taskId,
+            @Valid @RequestBody AssignTaskRequest request) {
+        return ApiResponse.success("Đã phân công", housekeepingService.assignTask(taskId, request));
+    }
+
+    @PatchMapping("/tasks/{taskId}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<HousekeepingTaskResponse> cancelTask(@PathVariable String taskId) {
+        return ApiResponse.success("Đã hủy công việc", housekeepingService.cancelTask(taskId));
+    }
+
+    @GetMapping("/minibar/catalog")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER')")
+    public ApiResponse<List<MinibarProduct>> getMinibarCatalog() {
+        return ApiResponse.success(housekeepingService.getMinibarCatalog());
+    }
+
+    @GetMapping("/bookings/{bookingId}/minibar-checks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<List<HousekeepingTaskResponse>> getMinibarChecks(@PathVariable String bookingId) {
+        return ApiResponse.success(housekeepingService.getMinibarChecks(bookingId));
+    }
+
+    @PostMapping("/bookings/{bookingId}/minibar-checks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<List<HousekeepingTaskResponse>> requestMinibarChecks(@PathVariable String bookingId) {
+        return ApiResponse.success("Đã gửi yêu cầu kiểm minibar", housekeepingService.requestMinibarChecks(bookingId));
+    }
+
+    @PatchMapping("/tasks/{taskId}/post-minibar")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    public ApiResponse<HousekeepingTaskResponse> postMinibar(@PathVariable String taskId) {
+        return ApiResponse.success("Đã xác nhận bảng kê minibar", housekeepingService.postMinibarCharges(taskId));
     }
 
     /**

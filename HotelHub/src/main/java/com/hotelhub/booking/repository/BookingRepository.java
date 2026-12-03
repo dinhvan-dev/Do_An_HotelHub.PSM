@@ -2,10 +2,12 @@ package com.hotelhub.booking.repository;
 
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -22,6 +24,10 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
      */
     @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.deleted = false")
     Optional<Booking> findByIdAndDeletedFalse(@Param("id") String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.deleted = false")
+    Optional<Booking> findByIdForUpdate(@Param("id") String id);
 
     /**
      * Tải trọn vẹn đơn đặt phòng cùng danh sách items bằng EntityGraph đã khai báo ở Booking.java
@@ -101,28 +107,28 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     SELECT b FROM Booking b 
     LEFT JOIN com.hotelhub.guest.domain.Guest g ON b.guestId = g.guestId
     WHERE b.deleted = false
-    AND(:status IS NULL OR b.status = :status)
-    AND(:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
-    AND(:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
-    AND(
-    :keyword IS NULL OR :keyword = ''
-    OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%'))
-    OR LOWER(g.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-    OR g.phoneNumber LIKE CONCAT('%', :keyword, '%') 
+    AND (:status IS NULL OR b.status = :status)
+    AND (CAST(:checkInFrom AS LocalDate) IS NULL OR b.checkInDate >= :checkInFrom)
+    AND (CAST(:checkInTo AS LocalDate) IS NULL OR b.checkInDate <= :checkInTo)
+    AND (
+        CAST(:keyword AS String) IS NULL OR CAST(:keyword AS String) = ''
+        OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', CAST(:keyword AS String), '%'))
+        OR LOWER(g.fullName) LIKE LOWER(CONCAT('%', CAST(:keyword AS String), '%'))
+        OR g.phoneNumber LIKE CONCAT('%', CAST(:keyword AS String), '%')
     )
 """,
             countQuery = """
     SELECT COUNT(b.bookingId) FROM Booking b 
     LEFT JOIN com.hotelhub.guest.domain.Guest g ON b.guestId = g.guestId
     WHERE b.deleted = false
-    AND(:status IS NULL OR b.status = :status)
-    AND(:checkInFrom IS NULL OR b.checkInDate >= :checkInFrom)
-    AND(:checkInTo IS NULL OR b.checkInDate <= :checkInTo)
-    AND(
-    :keyword IS NULL OR :keyword = ''
-    OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', :keyword, '%'))
-    OR LOWER(g.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-    OR g.phoneNumber LIKE CONCAT('%', :keyword, '%')
+    AND (:status IS NULL OR b.status = :status)
+    AND (CAST(:checkInFrom AS LocalDate) IS NULL OR b.checkInDate >= :checkInFrom)
+    AND (CAST(:checkInTo AS LocalDate) IS NULL OR b.checkInDate <= :checkInTo)
+    AND (
+        CAST(:keyword AS String) IS NULL OR CAST(:keyword AS String) = ''
+        OR LOWER(b.bookingCode) LIKE LOWER(CONCAT('%', CAST(:keyword AS String), '%'))
+        OR LOWER(g.fullName) LIKE LOWER(CONCAT('%', CAST(:keyword AS String), '%'))
+        OR g.phoneNumber LIKE CONCAT('%', CAST(:keyword AS String), '%')
     )
 """
     )

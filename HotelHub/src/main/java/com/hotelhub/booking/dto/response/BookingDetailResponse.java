@@ -39,6 +39,7 @@ public class BookingDetailResponse {
     private BigDecimal totalAmount;
     private BigDecimal depositAmount;
     private BigDecimal paidAmount;
+    private BigDecimal refundedToWalletAmount;
     private String specialRequests;
     private String cancelReason;
     private Instant cancelledAt;

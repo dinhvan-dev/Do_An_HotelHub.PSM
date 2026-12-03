@@ -3,15 +3,18 @@ package com.hotelhub.property.repository;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,6 +25,10 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
     @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
     @Query("SELECT r FROM Room r WHERE r.roomId = :id AND r.deleted = false")
     Optional<Room> findByIdAndDeletedFalse(@Param("id") String id);    
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Room r WHERE r.roomId = :id AND r.deleted = false")
+    Optional<Room> findByIdForUpdate(@Param("id") String id);
 
     // Eager fetch RoomType & RoomCategory khi tìm theo số phòng để mapper không bị Lazy Exception
     @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
@@ -98,6 +105,21 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
             "AND r.roomType.active = true AND r.roomType.deleted = false " +
             "ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
     List<Room> findPublicShowcaseRoomsByRoomType(@Param("roomTypeId") String roomTypeId);
+
+    /**
+     * Batch-load toàn bộ phòng vật lý đang hoạt động (trừ trạng thái bảo trì) cho nhiều Loại phòng trong 1 truy vấn
+     * phục vụ tra cứu phòng trống và cho phép khách chọn đúng số phòng khi đặt.
+     */
+    @EntityGraph(attributePaths = {"roomType"})
+    @Query("SELECT r FROM Room r " +
+            "WHERE r.roomType.roomTypeId IN :roomTypeIds " +
+            "AND r.status <> :excludedStatus " +
+            "AND r.active = true AND r.deleted = false " +
+            "ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
+    List<Room> findActiveRoomsByRoomTypeIdsAndStatusNot(
+            @Param("roomTypeIds") Collection<String> roomTypeIds,
+            @Param("excludedStatus") RoomStatus excludedStatus
+    );
 
 
     /**

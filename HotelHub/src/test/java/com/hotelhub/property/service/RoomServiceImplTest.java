@@ -26,7 +26,8 @@ class RoomServiceImplTest {
     private final RoomRepository roomRepository = mock(RoomRepository.class);
     private final RoomTypeRepository roomTypeRepository = mock(RoomTypeRepository.class);
     private final PropertyMapper propertyMapper = Mappers.getMapper(PropertyMapper.class);
-    private final RoomServiceImpl roomService = new RoomServiceImpl(roomRepository, roomTypeRepository, propertyMapper);
+    private final RoomServiceImpl roomService = new RoomServiceImpl(roomRepository, roomTypeRepository, propertyMapper,
+            mock(com.hotelhub.housekeeping.repository.HousekeepingTaskRepository.class));
 
     @Test
     void createRoomWithoutOwnImageInheritsEffectiveImagesFromRoomType() {

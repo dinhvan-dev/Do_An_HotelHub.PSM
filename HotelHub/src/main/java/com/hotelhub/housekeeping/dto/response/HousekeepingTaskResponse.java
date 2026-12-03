@@ -6,6 +6,7 @@ import com.hotelhub.housekeeping.enums.TaskType;
 import lombok.*;
 
 import java.time.Instant;
+import java.util.Map;
 
 @Getter
 @Setter
@@ -39,6 +40,11 @@ public class HousekeepingTaskResponse {
 
     // Ghi chú công việc
     private String notes;
+    private String completionNotes;
+    private String bookingId;
+    private Map<String, Integer> minibarItems;
+    private Instant minibarPostedAt;
+    private Boolean inspectionPassed;
 
     // Thời điểm tạo và cập nhật
     private Instant createdAt;

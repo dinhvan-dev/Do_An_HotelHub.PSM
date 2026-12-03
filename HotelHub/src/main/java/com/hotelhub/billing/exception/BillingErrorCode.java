@@ -21,7 +21,10 @@ public enum BillingErrorCode implements ErrorCode {
     INVALID_CHARGE_AMOUNT(5009,"Đơn đặt phòng không ở trạng thái chờ thanh toán!", HttpStatus.BAD_REQUEST),
     INVALID_PAYMENT_METHOD(5010,"Loại thanh toán không được hỗ trợ qua VNPAY!", HttpStatus.UNAUTHORIZED),
     PAYMENT_AMOUNT_EXCEEDS_BALANCE(5011, "Số tiền thanh toán vượt quá số dư nợ còn lại của hóa đơn", HttpStatus.BAD_REQUEST),
-    VNPAY_CONFIG_MISSING(5012, "Cổng thanh toán VNPAY chưa được cấu hình đầy đủ (thiếu VNPAY_TMN_CODE hoặc VNPAY_HASH_SECRET)", HttpStatus.SERVICE_UNAVAILABLE);
+    VNPAY_CONFIG_MISSING(5012, "Cổng thanh toán VNPAY chưa được cấu hình đầy đủ (thiếu VNPAY_TMN_CODE hoặc VNPAY_HASH_SECRET)", HttpStatus.SERVICE_UNAVAILABLE),
+    INSUFFICIENT_WALLET_BALANCE(5013, "Số dư Ví HotelHub không đủ để thực hiện giao dịch này", HttpStatus.BAD_REQUEST),
+    WALLET_LOCK_FAILED(5014, "Ví HotelHub đang xử lý một giao dịch khác, vui lòng thử lại sau giây lát", HttpStatus.CONFLICT),
+    WALLET_TOPUP_NOT_FOUND(5015, "Không tìm thấy giao dịch nạp ví tương ứng", HttpStatus.NOT_FOUND);
 
     private final int code;
     private final String message;

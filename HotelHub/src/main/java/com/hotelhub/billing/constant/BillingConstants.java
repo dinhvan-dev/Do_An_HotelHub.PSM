@@ -15,10 +15,15 @@ public final class BillingConstants {
     public static final String PREFIX_AUTO_REFUND = "REF-AUTO-";
     public static final String PREFIX_VNPAY = "VNP-";
     public static final String PREFIX_VNPAY_FAILED = "VNP-FAIL-";
+    public static final String PREFIX_WALLET = "WAL-";
+    public static final String PREFIX_WALLET_TOPUP = "WTOP-";
+    public static final String PREFIX_WALLET_REFUND = "WREF-";
 
     // --- 2. THAM SỐ NGHIỆP VỤ & TÀI CHÍNH ---
     public static final BigDecimal DEFAULT_DEPOSIT_RATE = BigDecimal.valueOf(0.3); // Tỷ lệ cọc 30%
     public static final BigDecimal MIN_VNPAY_AMOUNT = BigDecimal.valueOf(5000);    // Tối thiểu 5,000 VNĐ
+    public static final BigDecimal MIN_WALLET_TOPUP_AMOUNT = BigDecimal.valueOf(10000);     // Nạp ví tối thiểu 10,000 VNĐ
+    public static final BigDecimal MAX_WALLET_TOPUP_AMOUNT = BigDecimal.valueOf(50000000);  // Nạp ví tối đa 50,000,000 VNĐ/lần
     public static final int PAYMENT_TIMEOUT_MINUTES = 5;                           // Hạn thanh toán 5 phút
 
     // --- 3. MÃ PHẢN HỒI CHUẨN CỦA VNPAY ---

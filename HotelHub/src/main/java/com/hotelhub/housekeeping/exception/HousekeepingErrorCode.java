@@ -16,7 +16,12 @@ public enum HousekeepingErrorCode implements ErrorCode {
     TASK_ALREADY_CANCELLED(6007, "Nhiệm vụ dọn phòng này đã bị hủy bỏ", HttpStatus.BAD_REQUEST),
     CANNOT_CANCEL_COMPLETED_TASK(6008, "Không thể hủy nhiệm vụ dọn phòng đã hoàn thành", HttpStatus.BAD_REQUEST),
     ROOM_NOT_DIRTY(6009, "Phòng hiện tại đang sạch, không cần tạo dọn phòng trả", HttpStatus.BAD_REQUEST),
-    ROOM_NOT_FOUND(6010, "Không tìm thấy phòng được chỉ định", HttpStatus.NOT_FOUND)
+    ROOM_NOT_FOUND(6010, "Không tìm thấy phòng được chỉ định", HttpStatus.NOT_FOUND),
+    TASK_ASSIGNED_TO_OTHER(6011, "Công việc đã được giao cho nhân viên khác", HttpStatus.FORBIDDEN),
+    MINIBAR_CHECK_REQUIRED(6012, "Cần xác nhận kết quả minibar của tất cả phòng trước khi trả phòng", HttpStatus.CONFLICT),
+    INVALID_MINIBAR_ITEMS(6013, "Kết quả kiểm minibar không hợp lệ", HttpStatus.BAD_REQUEST),
+    INVALID_MINIBAR_BOOKING(6014, "Chỉ kiểm minibar cho đơn đang lưu trú có phòng được gán", HttpStatus.CONFLICT),
+    INSPECTION_RESULT_REQUIRED(6015, "Cần xác nhận kết quả kiểm tra vệ sinh phòng", HttpStatus.BAD_REQUEST)
     ;
 
     private final int code;

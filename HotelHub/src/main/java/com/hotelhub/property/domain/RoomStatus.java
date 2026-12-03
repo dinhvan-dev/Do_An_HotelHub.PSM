@@ -7,6 +7,7 @@ public enum RoomStatus {
 
     VACANT_CLEAN("Phòng trống sạch, sẵn sàng đón khách"),
     VACANT_DIRTY("Phòng trống bẩn, đang chờ dọn dẹp"),
+    CLEANING("Phòng trống đang được dọn hoặc kiểm tra"),
     OCCUPIED("Đang có khách lưu trú"),
     MAINTENANCE("Đang bảo trì, tạm ngừng phục vụ");
 

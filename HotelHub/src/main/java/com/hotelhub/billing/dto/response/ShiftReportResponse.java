@@ -17,6 +17,7 @@ public class ShiftReportResponse {
     private Instant toTime;                 // Thời gian kết thúc ca
     private BigDecimal totalCashCollected;  // Tổng tiền mặt thu vào
     private BigDecimal totalVnPayCollected; // Tổng tiền online VNPAY thu vào
+    private BigDecimal totalWalletCollected;// Tổng tiền thu qua Ví HotelHub
     private BigDecimal totalRefunded;       // Tổng tiền đã hoàn
     private BigDecimal netCashInHand;       // Tiền mặt thực tế trong két phải bàn giao
     private int transactionCount;           // Tổng số giao dịch trong ca

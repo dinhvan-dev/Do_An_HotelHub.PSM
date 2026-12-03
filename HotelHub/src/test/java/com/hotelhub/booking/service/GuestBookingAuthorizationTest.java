@@ -2,6 +2,7 @@ package com.hotelhub.booking.service;
 
 import com.hotelhub.billing.repository.PaymentRepository;
 import com.hotelhub.billing.service.BillingService;
+import com.hotelhub.billing.service.WalletService;
 import com.hotelhub.booking.controller.BookingController;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingStatus;
@@ -99,6 +100,7 @@ class GuestBookingAuthorizationTest {
                 mock(PropertyMapper.class),
                 new BookingStateValidator(),
                 mock(BillingService.class),
+                mock(WalletService.class),
                 mock(PaymentRepository.class),
                 new RoomAutoAssigner(),
                 mock(RedissonClient.class),

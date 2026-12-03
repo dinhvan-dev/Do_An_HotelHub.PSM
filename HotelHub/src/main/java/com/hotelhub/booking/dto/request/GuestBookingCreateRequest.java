@@ -1,6 +1,7 @@
 package com.hotelhub.booking.dto.request;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.hotelhub.billing.enums.PaymentMethod;
 import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.guest.domain.IdType;
 import com.hotelhub.property.domain.RoomViewType;
@@ -64,9 +65,26 @@ public class GuestBookingCreateRequest {
     /**
      * true: đặt cọc online qua VNPAY (đơn khởi tạo PENDING giữ chỗ 5 phút)
      * false: thanh toán tại quầy khách sạn (đơn xác nhận giữ phòng trực tiếp)
+     * (Giữ tương thích ngược nếu client chưa truyền paymentMethod tường minh)
      */
     @Builder.Default
     private boolean payDepositOnline = true;
+
+    /**
+     * Phương thức thanh toán khách chọn (3 cách):
+     * - WALLET: Trừ trực tiếp số dư Ví HotelHub và chốt đơn CONFIRMED ngay
+     * - VN_PAY: Khởi tạo đơn PENDING và chuyển cổng VNPAY
+     * - CASH: Thanh toán tiền mặt tại khách sạn khi nhận phòng
+     */
+    private PaymentMethod paymentMethod;
+
+    /**
+     * Áp dụng khi thanh toán bằng Ví HotelHub:
+     * - false (mặc định): chỉ trừ tiền cọc 30%
+     * - true: thanh toán toàn bộ 100% tiền phòng bằng Ví ngay lúc đặt
+     */
+    @Builder.Default
+    private boolean payFullAmount = false;
 
     @JsonIgnore
     @AssertTrue(message = "Ngày trả phòng phải sau ngày nhận phòng ít nhất 1 đêm")

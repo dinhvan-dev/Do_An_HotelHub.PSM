@@ -72,6 +72,7 @@ public class VnPayServiceImpl {
     private final RedissonClient redissonClient;
     private final VnPayConfig vnPayConfig;
     private final TransactionTemplate transactionTemplate;
+    private final WalletService walletService;
 
     private enum VnPayConfirmOutcome {
         CONFIRMED,
@@ -246,6 +247,7 @@ public class VnPayServiceImpl {
                 .amount(result.getAmount())
                 .bankCode(result.getBankCode())
                 .message(result.getMessage())
+                .walletTopUp(result.isWalletTopUp())
                 .build();
     }
 
@@ -396,6 +398,12 @@ public class VnPayServiceImpl {
                     bookingCode, vnpTransactionNo, null, bankCode, false);
         }
         BigDecimal paidAmount = BigDecimal.valueOf(vnpAmountLong).divide(BigDecimal.valueOf(100));
+
+        // NẠP TIỀN VÍ HOTELHUB (vnp_TxnRef có tiền tố WTOP-)
+        if (vnpTxnRef.startsWith(BillingConstants.PREFIX_WALLET_TOPUP)) {
+            return walletService.completeTopUpFromVnPay(
+                    vnpTxnRef, paidAmount, vnpResponseCode, vnpTransactionNo, bankCode);
+        }
 
         Booking booking = bookingRepository.findByBookingCodeAndDeletedFalse(bookingCode).orElse(null);
         if (booking == null) {
@@ -609,18 +617,29 @@ public class VnPayServiceImpl {
     }
 
     private void triggerAutoRefund(Booking booking, BigDecimal amount, String vnpTransactionNo, String reason) {
-        String refundCode = BillingConstants.PREFIX_AUTO_REFUND + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-
-        Payment refundPayment = new Payment();
-        refundPayment.setBookingId(booking.getId());
-        refundPayment.setPaymentCode(refundCode);
-        refundPayment.setAmount(amount);
-        refundPayment.setPaymentMethod(PaymentMethod.VN_PAY);
-        refundPayment.setPaymentType(PaymentType.REFUND);
-        refundPayment.setPaymentStatus(PaymentStatus.PENDING);
-        refundPayment.setNote(String.format("Lệnh hoàn tiền tự động do %s (Mã GD VNPAY: %s)", reason, vnpTransactionNo));
-        paymentRepository.save(refundPayment);
-        log.info("[Auto Refund] Đã tạo lệnh hoàn tiền tự động {} cho đơn {}: {} VNĐ (Trạng thái: PENDING)",
-                refundCode, booking.getBookingCode(), amount);
+        try {
+            walletService.creditRefundForBooking(
+                    booking.getGuestId(),
+                    booking.getId(),
+                    booking.getBookingCode(),
+                    amount,
+                    String.format("Tự động hoàn vào Ví HotelHub do %s (Mã GD VNPAY: %s)", reason, vnpTransactionNo)
+            );
+            log.info("[Auto Refund] Đã hoàn trực tiếp {} VNĐ vào Ví HotelHub cho đơn {}",
+                    amount, booking.getBookingCode());
+        } catch (Exception ex) {
+            log.error("[Auto Refund] Không thể hoàn tự động vào Ví cho đơn {}, ghi nhận lệnh PENDING: {}",
+                    booking.getBookingCode(), ex.getMessage());
+            String refundCode = BillingConstants.PREFIX_AUTO_REFUND + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            Payment refundPayment = new Payment();
+            refundPayment.setBookingId(booking.getId());
+            refundPayment.setPaymentCode(refundCode);
+            refundPayment.setAmount(amount);
+            refundPayment.setPaymentMethod(PaymentMethod.VN_PAY);
+            refundPayment.setPaymentType(PaymentType.REFUND);
+            refundPayment.setPaymentStatus(PaymentStatus.PENDING);
+            refundPayment.setNote(String.format("Lệnh hoàn tiền tự động do %s (Mã GD VNPAY: %s)", reason, vnpTransactionNo));
+            paymentRepository.save(refundPayment);
+        }
     }
 }

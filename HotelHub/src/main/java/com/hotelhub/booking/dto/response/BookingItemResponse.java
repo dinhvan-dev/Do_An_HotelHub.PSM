@@ -1,5 +1,6 @@
 package com.hotelhub.booking.dto.response;
 
+import com.hotelhub.property.domain.RoomViewType;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -17,8 +18,10 @@ public class BookingItemResponse {
     private String roomTypeName;
     private String roomCategoryName;
     private String bedConfiguration;
-    private String roomId;        // null nếu chưa check-in
-    private String roomNumber;  // null nếu chưa check-in
+    private String roomId;        // phòng vật lý khách đã chọn trước hoặc được gán khi check-in
+    private String roomNumber;    // số phòng vật lý (VD: 104)
+    private Integer roomFloor;    // tầng của phòng vật lý
+    private RoomViewType roomViewType; // hướng nhìn thực tế của phòng vật lý
     private BigDecimal nightlyRate;
     private BigDecimal subtotal;
     private Integer adults;

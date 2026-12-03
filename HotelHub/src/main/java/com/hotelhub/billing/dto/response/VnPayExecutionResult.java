@@ -21,4 +21,18 @@ public class VnPayExecutionResult {
     private BigDecimal amount;
     private String bankCode;
     private boolean roomSoldOut;
+    private boolean walletTopUp;
+
+    public VnPayExecutionResult(
+            boolean success,
+            String responseCode,
+            String message,
+            String bookingCode,
+            String transactionNo,
+            BigDecimal amount,
+            String bankCode,
+            boolean roomSoldOut
+    ) {
+        this(success, responseCode, message, bookingCode, transactionNo, amount, bankCode, roomSoldOut, false);
+    }
 }

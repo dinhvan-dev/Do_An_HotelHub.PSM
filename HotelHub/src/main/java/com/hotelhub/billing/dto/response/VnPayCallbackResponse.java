@@ -16,4 +16,5 @@ public class VnPayCallbackResponse {
     private BigDecimal amount;
     private String bankCode;
     private String message;
+    private boolean walletTopUp;
 }

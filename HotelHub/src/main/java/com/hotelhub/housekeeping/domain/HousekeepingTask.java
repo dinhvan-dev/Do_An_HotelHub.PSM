@@ -6,8 +6,11 @@ import com.hotelhub.housekeeping.enums.TaskStatus;
 import com.hotelhub.housekeeping.enums.TaskType;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.Map;
 
 @Entity
 @Getter
@@ -46,6 +49,19 @@ public class HousekeepingTask extends BaseEntity {
     @Column(name = "assigned_staff_id")
     private String assignedStaffId;
 
+    @Column(name = "booking_id")
+    private String bookingId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "minibar_items")
+    private Map<String, Integer> minibarItems;
+
+    @Column(name = "minibar_posted_at")
+    private Instant minibarPostedAt;
+
+    @Column(name = "inspection_passed")
+    private Boolean inspectionPassed;
+
     // Loại dọn dẹp: Dọn trả phòng, dọn phòng đang ở, tổng vệ sinh...
     @Enumerated(EnumType.STRING)
     @Column(name = "task_type", nullable = false, length = 30)
@@ -74,4 +90,7 @@ public class HousekeepingTask extends BaseEntity {
     // Ghi chú công việc (VD: "Khách yêu cầu thêm 2 gối", "Đã kiểm tra minibar")
     @Column(name = "notes", length = 500)
     private String notes;
+
+    @Column(name = "completion_notes", length = 500)
+    private String completionNotes;
 }

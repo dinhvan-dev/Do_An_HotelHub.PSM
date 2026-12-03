@@ -2,6 +2,8 @@ package com.hotelhub.property.service;
 
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.common.exception.BusinessException;
+import com.hotelhub.housekeeping.repository.HousekeepingTaskRepository;
+import com.hotelhub.housekeeping.service.HousekeepingServiceImpl;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
@@ -38,6 +40,7 @@ public class RoomServiceImpl implements RoomService {
     private final RoomRepository roomRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final PropertyMapper propertyMapper;
+    private final HousekeepingTaskRepository housekeepingTaskRepository;
 
     // =========================================================================
     // 1. TẠO MỚI PHÒNG
@@ -119,7 +122,13 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponse updateRoomStatus(String id, RoomStatusUpdateRequest request) {
         log.info("[RoomService] Cập nhật trạng thái phòng ID: {} sang {}", id, request.status());
 
-        Room room = findEntityById(id);
+        Room room = lockRoom(id);
+
+        if (request.status() == RoomStatus.CLEANING
+                || (room.getStatus() == RoomStatus.CLEANING && request.status() != RoomStatus.MAINTENANCE)
+                || (request.status() == RoomStatus.VACANT_CLEAN && hasActiveHousekeeping(id))) {
+            throw new BusinessException(PropertyErrorCode.INVALID_ROOM_STATUS_TRANSITION);
+        }
 
         // RULE 1: Cấm gán thủ công sang OCCUPIED (Mã lỗi 2012)
         if (request.status() == RoomStatus.OCCUPIED) {
@@ -190,9 +199,9 @@ public class RoomServiceImpl implements RoomService {
     public void deleteRoom(String id) {
         log.info("[RoomService] Yêu cầu xóa phòng ID: {}", id);
 
-        Room room = findEntityById(id);
+        Room room = lockRoom(id);
 
-        if (room.getStatus() == RoomStatus.OCCUPIED) {
+        if (room.getStatus() == RoomStatus.OCCUPIED || hasActiveHousekeeping(id)) {
             log.warn("[RoomService] Không thể xóa phòng {} đang có khách!", room.getRoomNumber());
             throw new BusinessException(PropertyErrorCode.CANNOT_DELETE_ACTIVE_ROOM);
         }
@@ -254,7 +263,7 @@ public class RoomServiceImpl implements RoomService {
             switch (status) {
                 case VACANT_CLEAN -> vacantClean = count;
                 case OCCUPIED -> occupied = count;
-                case VACANT_DIRTY -> vacantDirty = count;
+                case VACANT_DIRTY, CLEANING -> vacantDirty += count;
                 case MAINTENANCE -> maintenance = count;
             }
         }
@@ -312,6 +321,16 @@ public class RoomServiceImpl implements RoomService {
     private Room findEntityById(String id) {
         return roomRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
+    }
+
+    private Room lockRoom(String id) {
+        return roomRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
+    }
+
+    private boolean hasActiveHousekeeping(String roomId) {
+        return housekeepingTaskRepository.existsByRoomIdAndTaskStatusInAndDeletedFalse(
+                roomId, HousekeepingServiceImpl.ACTIVE_STATUSES);
     }
 
     private RoomType findActiveRoomType(String roomTypeId) {

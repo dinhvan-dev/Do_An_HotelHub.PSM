@@ -16,6 +16,12 @@ public class BookingItemRequest {
     @NotBlank(message = "ID hạng phòng không được để trống")
     private String roomTypeId;
 
+    /**
+     * Tùy chọn: ID phòng vật lý cụ thể (VD: Phòng 104) khi khách chọn trực tiếp số phòng lúc đặt.
+     * Nếu chỉ định roomId, quantity phải bằng 1.
+     */
+    private String roomId;
+
     @NotNull(message = "Số lượng người lớn không được để trống")
     @Min(value = 1, message = "Mỗi phòng phải có ít nhất 1 người lớn")
     @Max(value = 10, message = "Số lượng người lớn vượt quá quy định")

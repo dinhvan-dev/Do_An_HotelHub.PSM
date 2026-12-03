@@ -24,7 +24,6 @@ import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.repository.GuestRepository;
 import com.hotelhub.property.domain.Room;
-import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
@@ -63,6 +62,7 @@ public class BillingServiceImpl implements BillingService {
     private final BookingItemRepository bookingItemRepository;
     private final TransactionTemplate transactionTemplate;
     private final VnPayServiceImpl vnPayService;
+    private final WalletService walletService;
 
     @Override
     @Transactional
@@ -163,19 +163,31 @@ public class BillingServiceImpl implements BillingService {
                             request.getAmount(), balance));
         }
 
-        String paymentCode = BillingConstants.PREFIX_PAYMENT + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         PaymentType type = request.getPaymentType() != null ? request.getPaymentType() : PaymentType.SETTLEMENT;
+        Payment savedPayment;
+        if (request.getPaymentMethod() == PaymentMethod.WALLET) {
+            savedPayment = walletService.debitForBooking(
+                    booking.getGuestId(),
+                    booking.getId(),
+                    booking.getBookingCode(),
+                    request.getAmount(),
+                    type,
+                    request.getNote()
+            );
+        } else {
+            String paymentCode = BillingConstants.PREFIX_PAYMENT + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
 
-        Payment payment = new Payment();
-        payment.setBookingId(booking.getId());
-        payment.setPaymentCode(paymentCode);
-        payment.setAmount(request.getAmount());
-        payment.setPaymentMethod(request.getPaymentMethod());
-        payment.setPaymentType(type);
-        payment.setPaymentStatus(PaymentStatus.COMPLETED);
-        payment.setNote(request.getNote());
+            Payment payment = new Payment();
+            payment.setBookingId(booking.getId());
+            payment.setPaymentCode(paymentCode);
+            payment.setAmount(request.getAmount());
+            payment.setPaymentMethod(request.getPaymentMethod());
+            payment.setPaymentType(type);
+            payment.setPaymentStatus(PaymentStatus.COMPLETED);
+            payment.setNote(request.getNote());
 
-        Payment savedPayment = paymentRepository.save(payment);
+            savedPayment = paymentRepository.save(payment);
+        }
 
         BigDecimal newBalance = balance.subtract(request.getAmount());
         log.info(" [FINANCIAL_AUDIT] ACTION=PAYMENT | BOOKING={} | AMOUNT={} VNĐ | METHOD={} | BALANCE: {} -> {} VNĐ | BY={}",
@@ -383,15 +395,27 @@ public class BillingServiceImpl implements BillingService {
                     }
                 }
 
-                Payment payment = new Payment();
-                payment.setBookingId(booking.getId());
-                payment.setPaymentCode(BillingConstants.PREFIX_DEPOSIT + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-                payment.setAmount(request.getAmount());
-                payment.setPaymentMethod(request.getPaymentMethod());
-                payment.setPaymentType(PaymentType.DEPOSIT);
-                payment.setPaymentStatus(PaymentStatus.COMPLETED);
-                payment.setNote(request.getNote() != null ? request.getNote() : "Thanh toán cọc giữ chỗ trực tuyến");
-                Payment savedPayment = paymentRepository.save(payment);
+                Payment savedPayment;
+                if (request.getPaymentMethod() == PaymentMethod.WALLET) {
+                    savedPayment = walletService.debitForBooking(
+                            booking.getGuestId(),
+                            booking.getId(),
+                            booking.getBookingCode(),
+                            request.getAmount(),
+                            PaymentType.DEPOSIT,
+                            request.getNote() != null ? request.getNote() : "Thanh toán cọc giữ chỗ bằng Ví HotelHub"
+                    );
+                } else {
+                    Payment payment = new Payment();
+                    payment.setBookingId(booking.getId());
+                    payment.setPaymentCode(BillingConstants.PREFIX_DEPOSIT + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+                    payment.setAmount(request.getAmount());
+                    payment.setPaymentMethod(request.getPaymentMethod());
+                    payment.setPaymentType(PaymentType.DEPOSIT);
+                    payment.setPaymentStatus(PaymentStatus.COMPLETED);
+                    payment.setNote(request.getNote() != null ? request.getNote() : "Thanh toán cọc giữ chỗ trực tuyến");
+                    savedPayment = paymentRepository.save(payment);
+                }
                 // Bước C: Chốt đơn sang CONFIRMED (không cộng dồn vào depositAmount)
                 booking.setStatus(BookingStatus.CONFIRMED);
                 bookingRepository.save(booking);
@@ -453,21 +477,31 @@ public class BillingServiceImpl implements BillingService {
                             " VNĐ) vượt quá số tiền tối đa có thể hoàn (" + maxRefundable + " VNĐ)");
         }
 
-        // BƯỚC 5: Tạo giao dịch hoàn tiền REFUND
-        Payment refundPayment = new Payment();
-        refundPayment.setBookingId(booking.getId());
-        refundPayment.setPaymentCode(BillingConstants.PREFIX_REFUND + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        refundPayment.setAmount(request.getRefundAmount());
-        refundPayment.setPaymentMethod(request.getPaymentMethod());
-        refundPayment.setPaymentType(PaymentType.REFUND);
-        // NẾU LÀ TIỀN MẶT -> ĐÃ CHI (COMPLETED), NẾU LÀ VNPAY -> CHỜ CHUYỂN HOÀN (PENDING)
-        PaymentStatus refundStatus = (request.getPaymentMethod() == PaymentMethod.CASH)
-                ? PaymentStatus.COMPLETED
-                : PaymentStatus.PENDING;
-        refundPayment.setPaymentStatus(refundStatus);
-        refundPayment.setNote("Hoàn tiền cọc: " + request.getReason());
+        // BƯỚC 5: Tạo giao dịch hoàn tiền REFUND (Hoàn vào Ví -> COMPLETED ngay; Tiền mặt -> COMPLETED; VNPAY -> PENDING)
+        Payment savedPayment;
+        if (request.getPaymentMethod() == PaymentMethod.WALLET) {
+            savedPayment = walletService.creditRefundForBooking(
+                    booking.getGuestId(),
+                    booking.getId(),
+                    booking.getBookingCode(),
+                    request.getRefundAmount(),
+                    request.getReason()
+            );
+        } else {
+            Payment refundPayment = new Payment();
+            refundPayment.setBookingId(booking.getId());
+            refundPayment.setPaymentCode(BillingConstants.PREFIX_REFUND + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+            refundPayment.setAmount(request.getRefundAmount());
+            refundPayment.setPaymentMethod(request.getPaymentMethod());
+            refundPayment.setPaymentType(PaymentType.REFUND);
+            PaymentStatus refundStatus = (request.getPaymentMethod() == PaymentMethod.CASH)
+                    ? PaymentStatus.COMPLETED
+                    : PaymentStatus.PENDING;
+            refundPayment.setPaymentStatus(refundStatus);
+            refundPayment.setNote("Hoàn tiền cọc: " + request.getReason());
 
-        Payment savedPayment = paymentRepository.save(refundPayment);
+            savedPayment = paymentRepository.save(refundPayment);
+        }
 
         // BƯỚC 6: Nếu đơn chưa CANCELLED thì đánh dấu hủy đơn luôn
         if (booking.getStatus() != BookingStatus.CANCELLED) {
@@ -514,6 +548,7 @@ public class BillingServiceImpl implements BillingService {
         List<Payment> payments = paymentRepository.findShiftPayments(fromTime, toTime, staffUsername);
         BigDecimal totalCash = BigDecimal.ZERO;
         BigDecimal totalVnPay = BigDecimal.ZERO;
+        BigDecimal totalWallet = BigDecimal.ZERO;
         BigDecimal totalRefundCash = BigDecimal.ZERO;
         BigDecimal totalRefund = BigDecimal.ZERO;
         for (Payment p : payments) {
@@ -527,6 +562,8 @@ public class BillingServiceImpl implements BillingService {
                     totalCash = totalCash.add(p.getAmount());
                 } else if (p.getPaymentMethod() == PaymentMethod.VN_PAY) {
                     totalVnPay = totalVnPay.add(p.getAmount());
+                } else if (p.getPaymentMethod() == PaymentMethod.WALLET) {
+                    totalWallet = totalWallet.add(p.getAmount());
                 }
             }
         }
@@ -540,6 +577,7 @@ public class BillingServiceImpl implements BillingService {
                 .toTime(toTime)
                 .totalCashCollected(totalCash)
                 .totalVnPayCollected(totalVnPay)
+                .totalWalletCollected(totalWallet)
                 .totalRefunded(totalRefund)
                 .netCashInHand(netCashInHand)
                 .transactionCount(payments.size())

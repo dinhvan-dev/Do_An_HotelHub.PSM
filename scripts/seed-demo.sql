@@ -229,21 +229,62 @@ BEGIN
     -- ========================================================================
     IF v_r201 IS NOT NULL THEN UPDATE rooms SET status = 'OCCUPIED',     updated_at = NOW() WHERE id = v_r201; END IF;
     IF v_r301 IS NOT NULL THEN UPDATE rooms SET status = 'OCCUPIED',     updated_at = NOW() WHERE id = v_r301; END IF;
-    IF v_r104 IS NOT NULL THEN UPDATE rooms SET status = 'VACANT_DIRTY', updated_at = NOW() WHERE id = v_r104; END IF;
-    IF v_r304 IS NOT NULL THEN UPDATE rooms SET status = 'VACANT_DIRTY', updated_at = NOW() WHERE id = v_r304; END IF;
     IF v_r404 IS NOT NULL THEN UPDATE rooms SET status = 'MAINTENANCE',  updated_at = NOW() WHERE id = v_r404; END IF;
 
-    IF v_r104 IS NOT NULL THEN
-        INSERT INTO housekeeping_tasks (id, room_id, task_type, task_priority, task_status, assigned_staff_id, notes, start_time, completed_time, is_deleted, version, created_at, created_by)
-        VALUES ('137ab1c8-16cf-4fe6-8f57-d8ecf73a1b36', v_r104, 'CHECKOUT_CLEAN', 'HIGH', 'PENDING', u_housekeeper, 'Khách vừa trả phòng, cần dọn gấp cho đoàn chiều nay', NULL, NULL, false, 0, NOW() - INTERVAL '40 minutes', 'tranthuha')
-        ON CONFLICT (id) DO NOTHING;
-    END IF;
-
-    IF v_r304 IS NOT NULL THEN
-        INSERT INTO housekeeping_tasks (id, room_id, task_type, task_priority, task_status, assigned_staff_id, notes, start_time, completed_time, is_deleted, version, created_at, created_by)
-        VALUES ('2ef8c16f-d1fe-49ac-a245-a8c8638fb6be', v_r304, 'CHECKOUT_CLEAN', 'URGENT', 'IN_PROGRESS', u_housekeeper, 'Đang thay ga giường và kiểm kê minibar', NOW() - INTERVAL '20 minutes', NULL, false, 0, NOW() - INTERVAL '1 hour', 'tranthuha')
-        ON CONFLICT (id) DO NOTHING;
-    END IF;
+    -- Khôi phục phiếu demo còn dang dở nếu phòng cũ đã bị xóa hoặc tạo lại.
+    -- Chỉ đổi trạng thái phòng khi phiếu demo được tạo hoặc khôi phục thành công.
+    WITH demo_tasks (id, room_id, priority, status, notes, started_at, created_at) AS (
+        VALUES
+            ('137ab1c8-16cf-4fe6-8f57-d8ecf73a1b36', v_r104, 'HIGH', 'PENDING',
+             'Khách vừa trả phòng, cần dọn gấp cho đoàn chiều nay', NULL, NOW() - INTERVAL '40 minutes'),
+            ('2ef8c16f-d1fe-49ac-a245-a8c8638fb6be', v_r304, 'URGENT', 'IN_PROGRESS',
+             'Đang thay ga giường và kiểm kê minibar', NOW() - INTERVAL '20 minutes', NOW() - INTERVAL '1 hour')
+    ), eligible_rooms AS (
+        SELECT r.id
+        FROM rooms r
+        WHERE r.id IN (v_r104, v_r304)
+          AND NOT r.is_deleted AND r.is_active
+          AND r.status IN ('VACANT_CLEAN', 'VACANT_DIRTY')
+          AND NOT EXISTS (
+              SELECT 1 FROM housekeeping_tasks other
+              WHERE other.room_id = r.id AND NOT other.is_deleted
+                AND other.task_status IN ('PENDING', 'IN_PROGRESS')
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+              WHERE bi.room_id = r.id AND NOT bi.is_deleted AND NOT b.is_deleted
+                AND b.status = 'CHECKED_IN'
+          )
+        ORDER BY r.id
+        FOR UPDATE
+    ), seeded AS (
+        INSERT INTO housekeeping_tasks AS existing
+            (id, room_id, task_type, task_priority, task_status, assigned_staff_id,
+             notes, start_time, is_deleted, version, created_at, created_by)
+        SELECT demo.id, demo.room_id, 'CHECKOUT_CLEAN', demo.priority, demo.status, staff.id,
+               demo.notes, demo.started_at, false, 0, demo.created_at, 'tranthuha'
+        FROM demo_tasks demo
+        JOIN eligible_rooms room ON room.id = demo.room_id
+        JOIN users staff ON staff.username = 'lequanghuy' AND NOT staff.is_deleted AND staff.status = 'ACTIVE'
+        ON CONFLICT (id) DO UPDATE SET
+            room_id = EXCLUDED.room_id,
+            assigned_staff_id = EXCLUDED.assigned_staff_id,
+            task_status = EXCLUDED.task_status,
+            start_time = EXCLUDED.start_time,
+            updated_at = NOW(),
+            version = existing.version + 1
+        WHERE NOT existing.is_deleted
+          AND existing.task_type = 'CHECKOUT_CLEAN'
+          AND existing.task_status IN ('PENDING', 'IN_PROGRESS')
+          AND NOT EXISTS (SELECT 1 FROM rooms original WHERE original.id = existing.room_id AND NOT original.is_deleted)
+        RETURNING room_id, task_status
+    )
+    UPDATE rooms r
+    SET status = CASE WHEN seeded.task_status = 'IN_PROGRESS' THEN 'CLEANING' ELSE 'VACANT_DIRTY' END,
+        updated_at = NOW(),
+        version = r.version + 1
+    FROM seeded
+    WHERE r.id = seeded.room_id;
 
     RAISE NOTICE '>>> BƠM DỮ LIỆU MẪU CHUẨN UUID THÀNH CÔNG! (4 nhân viên, 8 khách, 14 đơn đặt phòng, 21 giao dịch, 2 task buồng phòng)';
 END $$;

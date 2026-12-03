@@ -14,6 +14,7 @@ public class RoomCleaningSummaryResponse {
     private long vacantCleanRooms;       // Số phòng trống sạch (Sẵn sàng đón khách)
     private long vacantDirtyRooms;       // Số phòng trống bẩn (Đang chờ dọn dẹp)
     private long occupiedRooms;          // Số phòng đang có khách lưu trú
+    private long cleaningRooms;
     private long maintenanceRooms;       // Số phòng đang hỏng hóc / bảo trì
 
     // Thống kê tiến độ nhiệm vụ dọn dẹp hôm nay

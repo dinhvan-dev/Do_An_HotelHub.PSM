@@ -34,4 +34,27 @@ public class RoomAvailabilityResponse {
     private Set<String> amenities;
     private Integer totalRoomsCount;
     private Integer availableRoomsCount;
+
+    /**
+     * Danh sách các phòng vật lý thuộc loại phòng này kèm trạng thái trống trong khoảng ngày tra cứu,
+     * giúp khách hàng chọn trực tiếp đúng số phòng mình muốn ở.
+     */
+    @Builder.Default
+    private List<AvailableRoomOption> availableRooms = List.of();
+
+    @Getter
+    @Setter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class AvailableRoomOption {
+        private String roomId;
+        private String roomNumber;
+        private Integer floor;
+        private RoomViewType viewType;
+        private String coverImageUrl;
+        private List<String> galleryImages;
+        private boolean hasCustomImages;
+        private boolean available;
+    }
 }
