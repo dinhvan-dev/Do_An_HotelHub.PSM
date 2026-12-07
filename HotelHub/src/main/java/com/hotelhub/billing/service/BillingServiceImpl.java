@@ -92,7 +92,7 @@ public class BillingServiceImpl implements BillingService {
     public ChargeResponse addCharge(AddChargeRequest request) {
         log.info("[BillingService] Thêm phụ phí cho đơn booking: {}, Loại: {}", request.getBookingCode(), request.getChargeType());
 
-        Booking booking = bookingRepository.findByBookingCodeAndDeletedFalse(request.getBookingCode())
+        Booking booking = bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
         if (booking.getStatus() == BookingStatus.CHECKED_OUT
@@ -127,7 +127,7 @@ public class BillingServiceImpl implements BillingService {
     public PaymentResponse processPayment(PaymentCreateRequest request) {
         log.info("[BillingService] Thực hiện thanh toán cho đơn: {}, Số tiền: {}", request.getBookingCode(), request.getAmount());
 
-        Booking booking = bookingRepository.findByBookingCodeAndDeletedFalse(request.getBookingCode())
+        Booking booking = bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
         if (booking.getStatus() == BookingStatus.CANCELLED) {
@@ -164,6 +164,10 @@ public class BillingServiceImpl implements BillingService {
         }
 
         PaymentType type = request.getPaymentType() != null ? request.getPaymentType() : PaymentType.SETTLEMENT;
+        if (type == PaymentType.SETTLEMENT && paymentRepository.existsPendingVnPaySettlement(
+                booking.getId(), Instant.now().minusSeconds(BillingConstants.PAYMENT_TIMEOUT_MINUTES * 60L))) {
+            throw new BusinessException(BillingErrorCode.SETTLEMENT_PENDING);
+        }
         Payment savedPayment;
         if (request.getPaymentMethod() == PaymentMethod.WALLET) {
             savedPayment = walletService.debitForBooking(

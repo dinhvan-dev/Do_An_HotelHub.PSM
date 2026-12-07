@@ -28,6 +28,7 @@ public final class BillingConstants {
 
     // --- 3. MÃ PHẢN HỒI CHUẨN CỦA VNPAY ---
     public static final String VNP_CODE_SUCCESS = "00";
+    public static final String VNPAY_CHECKOUT_REFERENCE_SUFFIX = "CO";
     public static final String VNP_CODE_ORDER_NOT_FOUND = "01";
     public static final String VNP_CODE_ALREADY_CONFIRMED = "02";
     public static final String VNP_CODE_INVALID_AMOUNT = "04";

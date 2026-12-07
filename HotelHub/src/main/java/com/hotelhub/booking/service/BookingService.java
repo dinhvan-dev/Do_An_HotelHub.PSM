@@ -54,6 +54,8 @@ public interface BookingService {
      */
     BookingDetailResponse checkOut(String bookingId, CheckOutRequest request);
 
+    void validateCheckoutForSettlement(String bookingId);
+
     /**
      * Hủy đơn đặt phòng (kèm lý do hủy)
      */

@@ -20,8 +20,10 @@ import com.hotelhub.billing.util.VnPayUtil;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
+import com.hotelhub.booking.dto.request.CheckOutRequest;
 import com.hotelhub.booking.repository.BookingItemRepository;
 import com.hotelhub.booking.repository.BookingRepository;
+import com.hotelhub.booking.service.BookingService;
 import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.repository.GuestRepository;
@@ -34,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.RedissonMultiLock;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -73,6 +76,7 @@ public class VnPayServiceImpl {
     private final VnPayConfig vnPayConfig;
     private final TransactionTemplate transactionTemplate;
     private final WalletService walletService;
+    private final ObjectProvider<BookingService> bookingService;
 
     private enum VnPayConfirmOutcome {
         CONFIRMED,
@@ -95,12 +99,25 @@ public class VnPayServiceImpl {
         }
 
         // BƯỚC 1: Tìm kiếm đơn đặt phòng
-        Booking booking = bookingRepository.findByBookingCodeAndDeletedFalse(request.getBookingCode())
+        if (request.isCheckout()) {
+            requireCheckoutPermission();
+            if (request.getPaymentType() != PaymentType.SETTLEMENT) {
+                throw new BusinessException(BillingErrorCode.INVALID_PAYMENT_METHOD,
+                        "Trả phòng qua VNPAY yêu cầu tất toán số dư hóa đơn.");
+            }
+        }
+        var bookingLookup = request.getPaymentType() == PaymentType.SETTLEMENT
+                ? bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
+                : bookingRepository.findByBookingCodeAndDeletedFalse(request.getBookingCode());
+        Booking booking = bookingLookup
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND,
                         "Không tìm thấy đơn đặt phòng: " + request.getBookingCode()));
 
         // BƯỚC 1.5: Kiểm tra quyền sở hữu khi người gọi là tài khoản GUEST (không có quyền nhân viên)
         enforceBookingPaymentAccess(booking);
+        if (request.isCheckout()) {
+            bookingService.getObject().validateCheckoutForSettlement(booking.getId());
+        }
 
         // BƯỚC 2: Kiểm tra tính hợp lệ của trạng thái đơn theo từng loại thanh toán
         if (booking.getStatus() == BookingStatus.CANCELLED) {
@@ -120,6 +137,10 @@ public class VnPayServiceImpl {
                 log.warn("[VnPay] Đơn {} ở trạng thái {} không thể tất toán!", booking.getBookingCode(), booking.getStatus());
                 throw new BusinessException(BillingErrorCode.INVALID_CHARGE_AMOUNT,
                         "Chỉ có thể thanh toán số dư cho đơn đã xác nhận hoặc đang lưu trú!");
+            }
+            if (paymentRepository.existsPendingVnPaySettlement(
+                    booking.getId(), Instant.now().minusSeconds(BillingConstants.PAYMENT_TIMEOUT_MINUTES * 60L))) {
+                throw new BusinessException(BillingErrorCode.SETTLEMENT_PENDING);
             }
         } else {
             throw new BusinessException(BillingErrorCode.INVALID_PAYMENT_METHOD,
@@ -159,7 +180,8 @@ public class VnPayServiceImpl {
         }
 
         // BƯỚC 4: Tạo phiên thanh toán chờ PENDING
-        String vnpTxnRef = booking.getBookingCode() + "_" + System.currentTimeMillis();
+        String vnpTxnRef = booking.getBookingCode() + "_" + System.currentTimeMillis()
+                + (request.isCheckout() ? BillingConstants.VNPAY_CHECKOUT_REFERENCE_SUFFIX : "");
 
         Payment pendingPayment = new Payment();
         pendingPayment.setBookingId(booking.getId());
@@ -277,6 +299,15 @@ public class VnPayServiceImpl {
             }
         } else {
             throw new AccessDeniedException("Bạn không có quyền thanh toán cho đơn đặt phòng này");
+        }
+    }
+
+    private void requireCheckoutPermission() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        List<String> checkoutRoles = List.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_RECEPTIONIST");
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getAuthorities().stream().noneMatch(authority -> checkoutRoles.contains(authority.getAuthority()))) {
+            throw new AccessDeniedException("Bạn không có quyền tất toán và trả phòng");
         }
     }
 
@@ -411,6 +442,10 @@ public class VnPayServiceImpl {
             return new VnPayExecutionResult(false, BillingConstants.VNP_CODE_ORDER_NOT_FOUND,
                     "Không tìm thấy đơn đặt phòng tương ứng",
                     bookingCode, null, null, null, false);
+        }
+
+        if (vnpTxnRef.endsWith(BillingConstants.VNPAY_CHECKOUT_REFERENCE_SUFFIX)) {
+            return processCheckoutSettlement(booking, vnpParams, vnpTxnRef, paidAmount);
         }
 
         String paymentCode = BillingConstants.PREFIX_VNPAY + vnpTransactionNo;
@@ -571,6 +606,80 @@ public class VnPayServiceImpl {
             case "11" -> "Giao dịch đã hết hạn chờ thanh toán. Quý khách vui lòng thực hiện lại đơn mới.";
             default -> "Thanh toán không thành công (Mã lỗi VNPAY: " + responseCode + "). Quý khách vui lòng thử lại hoặc liên hệ lễ tân!";
         };
+    }
+
+    private VnPayExecutionResult processCheckoutSettlement(Booking booking, Map<String, String> params,
+                                                            String reference, BigDecimal amount) {
+        String bank = params.get("vnp_BankCode");
+        String transactionNo = params.get("vnp_TransactionNo");
+        String gatewayCode = params.get("vnp_ResponseCode");
+        String transactionStatus = params.get("vnp_TransactionStatus");
+        boolean paid = BillingConstants.VNP_CODE_SUCCESS.equals(gatewayCode)
+                && BillingConstants.VNP_CODE_SUCCESS.equals(transactionStatus);
+        String merchant = vnPayConfig.getTmnCode();
+        if (merchant == null || !merchant.trim().equals(params.get("vnp_TmnCode"))
+                || (paid && (transactionNo == null || !transactionNo.matches("[0-9]{1,15}") || transactionNo.equals("0")))) {
+            return new VnPayExecutionResult(false, BillingConstants.VNP_CODE_ORDER_NOT_FOUND,
+                    "Thông tin giao dịch VNPAY không khớp", booking.getBookingCode(), transactionNo, amount, bank, false);
+        }
+
+        String code = transactionTemplate.execute(transaction ->
+                recordCheckoutSettlement(booking, reference, amount, transactionNo, bank, paid,
+                        BillingConstants.VNP_CODE_SUCCESS.equals(gatewayCode) ? transactionStatus : gatewayCode));
+        boolean accepted = BillingConstants.VNP_CODE_SUCCESS.equals(code) || BillingConstants.VNP_CODE_ALREADY_CONFIRMED.equals(code);
+        if (!accepted || !paid) {
+            String message = BillingConstants.VNP_CODE_INVALID_AMOUNT.equals(code)
+                    ? "Số tiền thanh toán không khớp với phiên tất toán"
+                    : accepted ? "VNPAY chưa xác nhận thanh toán thành công" : "Không tìm thấy phiên tất toán trả phòng";
+            return new VnPayExecutionResult(false, code, message, booking.getBookingCode(), transactionNo, amount, bank, false);
+        }
+
+        // A confirmed gateway payment is recorded even if the local checkout needs to be retried.
+        try {
+            bookingService.getObject().checkOut(booking.getId(), new CheckOutRequest());
+            return new VnPayExecutionResult(true, code, "Đã tất toán và trả phòng. Phiếu dọn đã chuyển đến Buồng phòng.",
+                    booking.getBookingCode(), transactionNo, amount, bank, false);
+        } catch (RuntimeException failure) {
+            log.warn("[VnPay] Đã ghi nhận tiền nhưng chưa thể hoàn tất trả phòng cho đơn {}", booking.getBookingCode(), failure);
+            return new VnPayExecutionResult(true, BillingConstants.VNP_CODE_UNKNOWN_ERROR,
+                    "Đã ghi nhận tiền. Lễ tân cần kiểm tra lại bảng kê và trạng thái trả phòng.",
+                    booking.getBookingCode(), transactionNo, amount, bank, false);
+        }
+    }
+
+    private String recordCheckoutSettlement(Booking booking, String reference, BigDecimal amount,
+                                            String transactionNo, String bank, boolean paid, String failureCode) {
+        if (bookingRepository.findByIdForUpdate(booking.getId()).isEmpty()) {
+            return BillingConstants.VNP_CODE_ORDER_NOT_FOUND;
+        }
+        if (paid) {
+            var recorded = paymentRepository.findByPaymentCodeAndDeletedFalse(BillingConstants.PREFIX_VNPAY + transactionNo);
+            if (recorded.isPresent()) {
+                Payment payment = recorded.get();
+                return isCheckoutPaymentFor(booking, payment) && payment.getPaymentStatus() == PaymentStatus.COMPLETED
+                        && payment.getAmount().compareTo(amount) == 0
+                        ? BillingConstants.VNP_CODE_ALREADY_CONFIRMED : BillingConstants.VNP_CODE_ORDER_NOT_FOUND;
+            }
+        }
+
+        Payment payment = paymentRepository.findByPaymentCodeAndDeletedFalse(reference).orElse(null);
+        if (payment == null || !isCheckoutPaymentFor(booking, payment)) {
+            return BillingConstants.VNP_CODE_ORDER_NOT_FOUND;
+        }
+        if (payment.getAmount().compareTo(amount) != 0) {
+            return BillingConstants.VNP_CODE_INVALID_AMOUNT;
+        }
+        if (paid) {
+            recordSuccessfulPayment(booking, amount, PaymentType.SETTLEMENT, reference, transactionNo, bank);
+        } else if (payment.getPaymentStatus() == PaymentStatus.PENDING) {
+            recordFailedPayment(booking, amount, PaymentType.SETTLEMENT, reference, failureCode);
+        }
+        return BillingConstants.VNP_CODE_SUCCESS;
+    }
+
+    private boolean isCheckoutPaymentFor(Booking booking, Payment payment) {
+        return booking.getId().equals(payment.getBookingId())
+                && payment.getPaymentMethod() == PaymentMethod.VN_PAY && payment.getPaymentType() == PaymentType.SETTLEMENT;
     }
 
     private void recordSuccessfulPayment(Booking booking, BigDecimal amount, PaymentType type,

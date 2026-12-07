@@ -1,6 +1,7 @@
 package com.hotelhub.booking.service;
 
 import com.hotelhub.billing.constant.BillingConstants;
+import com.hotelhub.billing.dto.request.PaymentCreateRequest;
 import com.hotelhub.billing.enums.PaymentMethod;
 import com.hotelhub.billing.enums.PaymentType;
 import com.hotelhub.billing.repository.PaymentRepository;
@@ -785,18 +786,26 @@ public class BookingServiceImpl implements BookingService {
     public BookingDetailResponse checkOut(String bookingId, CheckOutRequest request) {
         log.info("[BookingService] Check-out đơn ID: {}", bookingId);
 
-        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
-                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
-        stateValidator.validateTransition(booking.getStatus(), BookingStatus.CHECKED_OUT);
-        List<String> roomIds = booking.getItems().stream().map(BookingItem::getRoomId).toList();
-        housekeepingService.requireMinibarPosted(bookingId, roomIds);
+        Booking booking = lockBookingForCheckout(bookingId);
+        if (booking.getStatus() == BookingStatus.CHECKED_OUT) {
+            return enrichBookingDetail(booking);
+        }
+        List<String> roomIds = requireReadyForCheckout(booking);
 
         if (request.getDamageSurcharge() != null && request.getDamageSurcharge().compareTo(BigDecimal.ZERO) > 0) {
             log.warn("[BookingService] Phát hiện phụ phí phát sinh {} chưa được thanh toán qua hóa đơn!", request.getDamageSurcharge());
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
 
-        if (!billingService.isBookingSettled(booking.getId())) {
+        boolean settled = billingService.isBookingSettled(bookingId);
+        if (!settled && request.getSettlement() != null) {
+            var settlement = request.getSettlement();
+            billingService.processPayment(new PaymentCreateRequest(
+                    booking.getBookingCode(), settlement.method(), settlement.amount(),
+                    PaymentType.SETTLEMENT, request.getNote()));
+            settled = billingService.isBookingSettled(bookingId);
+        }
+        if (!settled) {
             log.warn("[BookingService] Đơn đặt phòng {} chưa thanh toán đủ số dư, từ chối Check-out!", booking.getBookingCode());
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
@@ -832,6 +841,24 @@ public class BookingServiceImpl implements BookingService {
         );
 
         return enrichBookingDetail(updatedBooking);
+    }
+
+    @Override
+    @Transactional
+    public void validateCheckoutForSettlement(String bookingId) {
+        requireReadyForCheckout(lockBookingForCheckout(bookingId));
+    }
+
+    private Booking lockBookingForCheckout(String bookingId) {
+        return bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
+    }
+
+    private List<String> requireReadyForCheckout(Booking booking) {
+        stateValidator.validateTransition(booking.getStatus(), BookingStatus.CHECKED_OUT);
+        List<String> roomIds = booking.getItems().stream().map(BookingItem::getRoomId).toList();
+        housekeepingService.requireMinibarPosted(booking.getId(), roomIds);
+        return roomIds;
     }
 
     // =========================================================================

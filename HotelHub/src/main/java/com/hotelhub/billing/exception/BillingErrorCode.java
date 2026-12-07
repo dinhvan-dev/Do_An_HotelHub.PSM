@@ -24,7 +24,8 @@ public enum BillingErrorCode implements ErrorCode {
     VNPAY_CONFIG_MISSING(5012, "Cổng thanh toán VNPAY chưa được cấu hình đầy đủ (thiếu VNPAY_TMN_CODE hoặc VNPAY_HASH_SECRET)", HttpStatus.SERVICE_UNAVAILABLE),
     INSUFFICIENT_WALLET_BALANCE(5013, "Số dư Ví HotelHub không đủ để thực hiện giao dịch này", HttpStatus.BAD_REQUEST),
     WALLET_LOCK_FAILED(5014, "Ví HotelHub đang xử lý một giao dịch khác, vui lòng thử lại sau giây lát", HttpStatus.CONFLICT),
-    WALLET_TOPUP_NOT_FOUND(5015, "Không tìm thấy giao dịch nạp ví tương ứng", HttpStatus.NOT_FOUND);
+    WALLET_TOPUP_NOT_FOUND(5015, "Không tìm thấy giao dịch nạp ví tương ứng", HttpStatus.NOT_FOUND),
+    SETTLEMENT_PENDING(5016, "Đang chờ kết quả tất toán VNPAY. Vui lòng đợi xác nhận hoặc phiên hết hạn trước khi thu tiếp", HttpStatus.CONFLICT);
 
     private final int code;
     private final String message;

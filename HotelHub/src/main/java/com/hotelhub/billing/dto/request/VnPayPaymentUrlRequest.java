@@ -15,6 +15,7 @@ public class VnPayPaymentUrlRequest {
     @NotNull(message = "Loại thanh toán không được để trống (DEPOSIT hoặc FULL_PAYMENT)")
     private PaymentType paymentType; // DEPOSIT hoặc FULL_PAYMENT
 
+    private boolean checkout;
 
     private String bankCode; // Tùy chọn: VNBANK, VNPAYQR, INTCARD (để trống nếu muốn khách tự chọn trên VNPAY)
 }

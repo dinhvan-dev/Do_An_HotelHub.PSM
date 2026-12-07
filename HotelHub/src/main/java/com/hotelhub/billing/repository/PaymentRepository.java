@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,6 +19,15 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
     Optional<Payment> findByPaymentCodeAndDeletedFalse(String paymentCode);
 
     boolean existsByPaymentCodeAndDeletedFalse(String paymentCode);
+
+    @Query("""
+        SELECT COUNT(p) > 0 FROM Payment p
+        WHERE p.bookingId = :bookingId AND p.deleted = false AND p.createdAt >= :since
+          AND p.paymentType = com.hotelhub.billing.enums.PaymentType.SETTLEMENT
+          AND p.paymentMethod = com.hotelhub.billing.enums.PaymentMethod.VN_PAY
+          AND p.paymentStatus = com.hotelhub.billing.enums.PaymentStatus.PENDING
+    """)
+    boolean existsPendingVnPaySettlement(@Param("bookingId") String bookingId, @Param("since") Instant since);
 
     // 1. Tính tổng tiền khách đã nạp vào (loại trừ các khoản hoàn)
     @Query("SELECT COALESCE(SUM(p.amount), 0) FROM Payment p " +

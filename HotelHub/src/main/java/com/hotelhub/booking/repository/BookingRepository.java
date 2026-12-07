@@ -29,6 +29,10 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.deleted = false")
     Optional<Booking> findByIdForUpdate(@Param("id") String id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.bookingCode = :code AND b.deleted = false")
+    Optional<Booking> findByBookingCodeForUpdate(@Param("code") String bookingCode);
+
     /**
      * Tải trọn vẹn đơn đặt phòng cùng danh sách items bằng EntityGraph đã khai báo ở Booking.java
      * Triệt tiêu N+1 Query khi xem chi tiết hoặc in hóa đơn
