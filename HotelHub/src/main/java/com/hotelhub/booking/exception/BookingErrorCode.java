@@ -17,7 +17,7 @@ public enum BookingErrorCode implements ErrorCode {
     BOOKING_CONCURRENT_LOCK_FAILED(3005, "Phòng đang được giữ chỗ bởi khách khác, vui lòng thử lại sau giây lát", HttpStatus.CONFLICT),
     BOOKING_EXPIRED(3006, "Đơn đặt phòng đã hết hạn giữ chỗ do quá thời gian thanh toán cọc", HttpStatus.BAD_REQUEST),
     INVALID_BOOKING_STATUS_TRANSITION(3007, "Không thể chuyển đổi trạng thái đơn đặt phòng theo thao tác này", HttpStatus.BAD_REQUEST),
-    BOOKING_CANNOT_BE_CANCELLED(3008, "Đơn đặt phòng không đủ điều kiện để hủy theo chính sách khách sạn", HttpStatus.BAD_REQUEST),
+    BOOKING_CANNOT_BE_CANCELLED(3008, "Đơn đặt phòng không đủ điều kiện để hủy theo chính sách của resort", HttpStatus.BAD_REQUEST),
     DEPOSIT_AMOUNT_INVALID(3009, "Số tiền đặt cọc không hợp lệ", HttpStatus.BAD_REQUEST),
     BOOKING_NOT_SETTLED(3010, "Đơn đặt phòng chưa hoàn tất thanh toán hóa đơn. Vui lòng thu đủ tiền trước khi Check-out", HttpStatus.BAD_REQUEST);
 

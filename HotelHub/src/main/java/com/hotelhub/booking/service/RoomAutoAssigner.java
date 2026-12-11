@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 
 /**
  * Bộ thuật toán gợi ý và phân bổ phòng vật lý thông minh (Smart Auto-Assign) tại thời điểm Check-in.
- * Tối ưu theo sở thích của khách (Tầng cao/thấp, Phòng yên tĩnh, Phòng gần nhau cùng tầng)
+ * Ưu tiên bố trí cùng phân khu, sau đó xét tầng, hướng nhìn và các sở thích khác.
  * và hỗ trợ điều phối vận hành cho Lễ tân & Buồng phòng.
  */
 @Component
@@ -42,12 +42,27 @@ public class RoomAutoAssigner {
             Map<String, List<String>> reasonsByItemId
     ) {}
 
+    private record AssignmentTarget(String zoneId, Integer floor) {}
+
+    private record PlanScore(int assignedUnits, int sameZonePairs, double preferencesScore) {}
+
+    private static final Comparator<PlanScore> PLAN_ORDER = Comparator
+            .comparingInt(PlanScore::assignedUnits)
+            .thenComparingInt(PlanScore::sameZonePairs)
+            .thenComparingDouble(PlanScore::preferencesScore);
+
     public AssignmentResult suggestAssignments(Booking booking, Map<String, List<Room>> candidatesByRoomType) {
+        return suggestAssignments(booking, candidatesByRoomType, Map.of());
+    }
+
+    public AssignmentResult suggestAssignments(
+            Booking booking, Map<String, List<Room>> candidatesByRoomType, Map<String, Room> roomsByReservedId
+    ) {
         Map<String, Room> assigned = new LinkedHashMap<>();
         Map<String, List<String>> reasons = new LinkedHashMap<>();
 
         List<BookingItem> allItems = booking.getItems() != null ? booking.getItems() : List.of();
-        Set<String> reservedRoomIds = new HashSet<>();
+        Set<String> reservedRoomIds = new LinkedHashSet<>();
         List<BookingItem> unassignedItems = new ArrayList<>();
 
         for (BookingItem item : allItems) {
@@ -69,16 +84,16 @@ public class RoomAutoAssigner {
                     .filter(r -> !reservedRoomIds.contains(r.getId()))
                     .sorted(Comparator
                             .comparingInt((Room r) -> scoreSingleRoom(r, booking)).reversed()
-                            .thenComparingInt(Room::getFloor)
+                            .thenComparing(Room::getFloor, Comparator.nullsLast(Comparator.naturalOrder()))
                             .thenComparingInt(this::extractRoomOrdinal)
                             .thenComparing(Room::getRoomNumber))
                     .toList();
             availablePerType.put(entry.getKey(), filtered);
         }
 
-        // Trường hợp đặt từ 2 phòng trở lên: ưu tiên gom cùng tầng & số phòng gần nhau
-        if (unassignedItems.size() >= 2) {
-            Map<String, Room> bestPlan = findBestMultiRoomPlan(booking, unassignedItems, availablePerType);
+        List<Room> fixedRooms = reservedRoomIds.stream().map(roomsByReservedId::get).filter(Objects::nonNull).toList();
+        if (unassignedItems.size() + fixedRooms.size() >= 2) {
+            Map<String, Room> bestPlan = findBestMultiRoomPlan(booking, unassignedItems, availablePerType, fixedRooms);
             assigned.putAll(bestPlan);
         } else {
             BookingItem singleItem = unassignedItems.get(0);
@@ -88,7 +103,8 @@ public class RoomAutoAssigner {
             }
         }
 
-        // Xây dựng danh sách lý do gợi ý dễ hiểu cho Lễ tân
+        List<Room> allAssigned = new ArrayList<>(fixedRooms);
+        allAssigned.addAll(assigned.values());
         for (BookingItem item : unassignedItems) {
             Room picked = assigned.get(item.getId());
             if (picked == null) {
@@ -96,7 +112,7 @@ public class RoomAutoAssigner {
                 continue;
             }
             List<Room> pool = availablePerType.getOrDefault(item.getRoomTypeId(), List.of());
-            reasons.put(item.getId(), buildReasons(booking, item, picked, pool, assigned));
+            reasons.put(item.getId(), buildReasons(booking, picked, pool, allAssigned));
         }
 
         return new AssignmentResult(assigned, reasons);
@@ -105,108 +121,78 @@ public class RoomAutoAssigner {
     private Map<String, Room> findBestMultiRoomPlan(
             Booking booking,
             List<BookingItem> items,
-            Map<String, List<Room>> availablePerType
+            Map<String, List<Room>> availablePerType,
+            List<Room> fixedRooms
     ) {
-        // Thu thập toàn bộ các tầng có ít nhất 1 ứng viên
-        Set<Integer> allFloors = new TreeSet<>();
+        List<Room> relevantRooms = new ArrayList<>(fixedRooms);
         for (BookingItem item : items) {
-            for (Room r : availablePerType.getOrDefault(item.getRoomTypeId(), List.of())) {
-                allFloors.add(r.getFloor());
-            }
+            relevantRooms.addAll(availablePerType.getOrDefault(item.getRoomTypeId(), List.of()));
         }
 
-        Map<String, Room> bestAssignment = greedyAssign(items, availablePerType, null);
-        double bestScore = evaluatePlan(booking, bestAssignment);
+        Set<AssignmentTarget> targets = new LinkedHashSet<>();
+        for (Room room : relevantRooms) {
+            String zoneId = zoneId(room);
+            if (zoneId != null) targets.add(new AssignmentTarget(zoneId, null));
+            if (room.getFloor() != null) targets.add(new AssignmentTarget(zoneId, room.getFloor()));
+        }
 
-        // Thử phương án neo theo từng tầng mục tiêu F (ưu tiên gom nhiều phòng nhất trên tầng F và gần số nhau)
-        for (Integer targetFloor : allFloors) {
-            Map<String, Room> floorPlan = greedyAssign(items, availablePerType, targetFloor);
-            double score = evaluatePlan(booking, floorPlan);
-            if (score > bestScore) {
+        Map<String, Room> bestPlan = greedyAssign(items, availablePerType, fixedRooms, null);
+        PlanScore bestScore = evaluatePlan(booking, bestPlan, fixedRooms);
+        for (AssignmentTarget target : targets) {
+            Map<String, Room> plan = greedyAssign(items, availablePerType, fixedRooms, target);
+            PlanScore score = evaluatePlan(booking, plan, fixedRooms);
+            if (PLAN_ORDER.compare(score, bestScore) > 0) {
+                bestPlan = plan;
                 bestScore = score;
-                bestAssignment = floorPlan;
             }
         }
-
-        return bestAssignment;
+        return bestPlan;
     }
 
     private Map<String, Room> greedyAssign(
             List<BookingItem> items,
             Map<String, List<Room>> availablePerType,
-            Integer preferredFloor
+            List<Room> fixedRooms,
+            AssignmentTarget target
     ) {
         Map<String, Room> picked = new LinkedHashMap<>();
         Set<String> usedRoomIds = new HashSet<>();
+        List<Room> peers = new ArrayList<>(fixedRooms);
 
-        // Sắp xếp item hiếm phòng ứng viên nhất trước (MRV heuristic) để tránh chắn chỗ loại phòng ít phòng
         List<BookingItem> orderedItems = new ArrayList<>(items);
         orderedItems.sort(Comparator.comparingInt(
                 i -> availablePerType.getOrDefault(i.getRoomTypeId(), List.of()).size()
         ));
 
         for (BookingItem item : orderedItems) {
-            List<Room> pool = availablePerType.getOrDefault(item.getRoomTypeId(), List.of());
-            Room choice = null;
-
-            if (preferredFloor != null) {
-                List<Room> onTargetFloor = pool.stream()
-                        .filter(r -> !usedRoomIds.contains(r.getId()) && Objects.equals(r.getFloor(), preferredFloor))
-                        .toList();
-
-                if (!onTargetFloor.isEmpty()) {
-                    // Chọn phòng trên tầng mục tiêu gần số nhất với các phòng đã chọn trên cùng tầng
-                    List<Room> alreadyOnFloor = picked.values().stream()
-                            .filter(r -> Objects.equals(r.getFloor(), preferredFloor))
-                            .toList();
-                    if (alreadyOnFloor.isEmpty()) {
-                        choice = onTargetFloor.get(0);
-                    } else {
-                        choice = onTargetFloor.stream()
-                                .min(Comparator
-                                        .comparingInt((Room candidate) -> minDistanceToGroup(candidate, alreadyOnFloor))
-                                        .thenComparingInt(this::extractRoomOrdinal))
-                                .orElse(onTargetFloor.get(0));
-                    }
-                }
-            }
-
-            if (choice == null) {
-                // Fallback: chọn phòng gần tầng mục tiêu nhất (nếu có) hoặc điểm đơn lẻ cao nhất
-                List<Room> remaining = pool.stream()
-                        .filter(r -> !usedRoomIds.contains(r.getId()))
-                        .toList();
-                if (!remaining.isEmpty()) {
-                    if (preferredFloor != null) {
-                        choice = remaining.stream()
-                                .min(Comparator.comparingInt(r -> Math.abs(r.getFloor() - preferredFloor)))
-                                .orElse(remaining.get(0));
-                    } else {
-                        choice = remaining.get(0);
-                    }
-                }
-            }
-
-            if (choice != null) {
-                picked.put(item.getId(), choice);
-                usedRoomIds.add(choice.getId());
-            }
+            var remaining = availablePerType.getOrDefault(item.getRoomTypeId(), List.of()).stream()
+                    .filter(room -> !usedRoomIds.contains(room.getId()));
+            var choice = target == null
+                    ? remaining.findFirst()
+                    : remaining.min(Comparator
+                            .comparing((Room room) -> !Objects.equals(zoneId(room), target.zoneId()))
+                            .thenComparingInt(room -> floorDistance(room, target.floor()))
+                            .thenComparingInt(room -> target.floor() == null ? 0 : minDistanceToGroup(room, peers)));
+            choice.ifPresent(room -> {
+                picked.put(item.getId(), room);
+                usedRoomIds.add(room.getId());
+                peers.add(room);
+            });
         }
 
         return picked;
     }
 
-    private double evaluatePlan(Booking booking, Map<String, Room> plan) {
-        if (plan.isEmpty()) {
-            return -1_000_000;
-        }
-        // Số lượng phòng gán được luôn là yếu tố ưu tiên tuyệt đối
-        double score = plan.size() * 10_000.0;
+    private int floorDistance(Room room, Integer preferredFloor) {
+        if (preferredFloor == null) return 0;
+        return room.getFloor() == null ? Integer.MAX_VALUE : Math.abs(room.getFloor() - preferredFloor);
+    }
 
-        List<Room> rooms = new ArrayList<>(plan.values());
-        for (Room r : rooms) {
-            score += scoreSingleRoom(r, booking);
-        }
+    private PlanScore evaluatePlan(Booking booking, Map<String, Room> plan, List<Room> fixedRooms) {
+        double preferencesScore = plan.values().stream().mapToInt(room -> scoreSingleRoom(room, booking)).sum();
+        int sameZonePairs = 0;
+        List<Room> rooms = new ArrayList<>(fixedRooms);
+        rooms.addAll(plan.values());
 
         double sameFloorBonus = booking.isPreferAdjacentRooms() ? 120.0 : 25.0;
         double adjacentRoomBonus = booking.isPreferAdjacentRooms() ? 80.0 : 15.0;
@@ -216,22 +202,26 @@ public class RoomAutoAssigner {
             for (int j = i + 1; j < rooms.size(); j++) {
                 Room a = rooms.get(i);
                 Room b = rooms.get(j);
-                if (Objects.equals(a.getFloor(), b.getFloor())) {
-                    score += sameFloorBonus;
+                if (zoneId(a) != null && Objects.equals(zoneId(a), zoneId(b))) {
+                    sameZonePairs++;
+                }
+                if (isSameFloor(a, b)) {
+                    preferencesScore += sameFloorBonus;
                     int dist = Math.abs(extractRoomOrdinal(a) - extractRoomOrdinal(b));
                     if (dist == 1) {
-                        score += adjacentRoomBonus;
+                        preferencesScore += adjacentRoomBonus;
                     } else if (dist <= 3) {
-                        score += adjacentRoomBonus * 0.5;
+                        preferencesScore += adjacentRoomBonus * 0.5;
                     }
-                    score -= Math.min(dist, 20) * distancePenaltyWeight;
-                } else {
+                    preferencesScore -= Math.min(dist, 20) * distancePenaltyWeight;
+                } else if (a.getFloor() != null && b.getFloor() != null
+                        && Objects.equals(zoneId(a), zoneId(b))) {
                     int floorDiff = Math.abs(a.getFloor() - b.getFloor());
-                    score -= floorDiff * (booking.isPreferAdjacentRooms() ? 25.0 : 5.0);
+                    preferencesScore -= floorDiff * (booking.isPreferAdjacentRooms() ? 25.0 : 5.0);
                 }
             }
         }
-        return score;
+        return new PlanScore(plan.size(), sameZonePairs, preferencesScore);
     }
 
     public int scoreSingleRoom(Room room, Booking booking) {
@@ -240,10 +230,10 @@ public class RoomAutoAssigner {
                 ? booking.getFloorPreference()
                 : FloorPreference.ANY;
 
-        int floor = room.getFloor() != null ? room.getFloor() : 1;
-        if (floorPref == FloorPreference.HIGH) {
+        Integer floor = room.getFloor();
+        if (floor != null && floorPref == FloorPreference.HIGH) {
             score += floor * 20;
-        } else if (floorPref == FloorPreference.LOW) {
+        } else if (floor != null && floorPref == FloorPreference.LOW) {
             score -= floor * 20;
         }
 
@@ -285,10 +275,9 @@ public class RoomAutoAssigner {
 
     private List<String> buildReasons(
             Booking booking,
-            BookingItem currentItem,
             Room picked,
             List<Room> pool,
-            Map<String, Room> allAssigned
+            List<Room> allAssigned
     ) {
         List<String> reasons = new ArrayList<>();
         reasons.add("Trống sạch & không trùng lịch");
@@ -297,14 +286,14 @@ public class RoomAutoAssigner {
                 ? booking.getFloorPreference()
                 : FloorPreference.ANY;
 
-        if (floorPref == FloorPreference.HIGH) {
+        if (picked.getFloor() != null && floorPref == FloorPreference.HIGH) {
             int maxFloor = pool.stream().map(Room::getFloor).filter(Objects::nonNull).max(Integer::compareTo).orElse(picked.getFloor());
             if (Objects.equals(picked.getFloor(), maxFloor)) {
                 reasons.add("Khớp ưu tiên tầng cao (Tầng " + picked.getFloor() + ")");
             } else {
                 reasons.add("Tầng cao nhất còn trống (Tầng " + picked.getFloor() + ")");
             }
-        } else if (floorPref == FloorPreference.LOW) {
+        } else if (picked.getFloor() != null && floorPref == FloorPreference.LOW) {
             int minFloor = pool.stream().map(Room::getFloor).filter(Objects::nonNull).min(Integer::compareTo).orElse(picked.getFloor());
             if (Objects.equals(picked.getFloor(), minFloor)) {
                 reasons.add("Khớp ưu tiên tầng thấp (Tầng " + picked.getFloor() + ")");
@@ -332,10 +321,14 @@ public class RoomAutoAssigner {
         }
 
         if (allAssigned.size() >= 2) {
-            List<Room> sameFloorPeers = allAssigned.entrySet().stream()
-                    .filter(e -> !e.getKey().equals(currentItem.getId()))
-                    .map(Map.Entry::getValue)
-                    .filter(peer -> Objects.equals(peer.getFloor(), picked.getFloor()))
+            List<Room> peers = allAssigned.stream()
+                    .filter(peer -> !Objects.equals(peer.getId(), picked.getId()))
+                    .toList();
+            if (zoneId(picked) != null && peers.stream().anyMatch(peer -> Objects.equals(zoneId(peer), zoneId(picked)))) {
+                reasons.add("Cùng phân khu " + picked.getResortZone().getName() + " với chỗ ở khác trong đơn");
+            }
+            List<Room> sameFloorPeers = peers.stream()
+                    .filter(peer -> isSameFloor(peer, picked))
                     .toList();
             if (!sameFloorPeers.isEmpty()) {
                 Room nearest = sameFloorPeers.stream()
@@ -353,12 +346,23 @@ public class RoomAutoAssigner {
         return reasons;
     }
 
+    private boolean isSameFloor(Room first, Room second) {
+        return first.getFloor() != null
+                && first.getFloor().equals(second.getFloor())
+                && Objects.equals(zoneId(first), zoneId(second));
+    }
+
+    private String zoneId(Room room) {
+        return room.getResortZone() == null ? null : room.getResortZone().getId();
+    }
+
     private int minDistanceToGroup(Room candidate, List<Room> group) {
         int candNum = extractRoomOrdinal(candidate);
         return group.stream()
+                .filter(room -> isSameFloor(candidate, room))
                 .mapToInt(r -> Math.abs(extractRoomOrdinal(r) - candNum))
                 .min()
-                .orElse(0);
+                .orElse(Integer.MAX_VALUE);
     }
 
     int extractRoomOrdinal(Room room) {

@@ -37,7 +37,7 @@ public interface HousekeepingService {
 
     // 5. Xem chi tiết task & Danh sách phòng cần dọn
     HousekeepingTaskResponse getTaskById(String taskId);
-    List<HousekeepingTaskResponse> getTasks(TaskStatus status, Integer floor);
+    List<HousekeepingTaskResponse> getTasks(TaskStatus status, Integer floor, String zoneId);
 
     // 6. Dashboard thống kê số phòng sạch/bẩn phục vụ Lễ tân điều phối phòng
     RoomCleaningSummaryResponse getCleaningSummary();

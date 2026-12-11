@@ -3,6 +3,7 @@ package com.hotelhub.common.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.property.config.PropertyCacheConfig;
+import com.hotelhub.property.domain.LodgingKind;
 import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.response.RoomCategoryResponse;
 import com.hotelhub.property.dto.response.RoomTypeResponse;
@@ -68,7 +69,7 @@ class RedisCacheConfigTest {
                 new BigDecimal("500000"), 2, 1, 1, 26.0, "https://img/std.jpg", true,
                 new LinkedHashSet<>(List.of("Wi-Fi", "TV")),
                 new ArrayList<>(List.of("https://img/std.jpg")),
-                now, now
+                now, now, LodgingKind.VILLA, 2
         );
         List<RoomCategoryResponse> categoryList = new ArrayList<>(List.of(category));
         PageResponse<RoomTypeResponse> roomTypePage = PageResponse.<RoomTypeResponse>builder()

@@ -22,7 +22,7 @@ import java.util.Optional;
 public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecificationExecutor<Room> {
 
     // Eager fetch RoomType & RoomCategory khi tìm theo ID để mapper không bị Lazy Exception
-    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
     @Query("SELECT r FROM Room r WHERE r.roomId = :id AND r.deleted = false")
     Optional<Room> findByIdAndDeletedFalse(@Param("id") String id);    
 
@@ -31,8 +31,11 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
     Optional<Room> findByIdForUpdate(@Param("id") String id);
 
     // Eager fetch RoomType & RoomCategory khi tìm theo số phòng để mapper không bị Lazy Exception
-    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
     Optional<Room> findByRoomNumberAndDeletedFalse(String roomNumber);
+
+    @EntityGraph(attributePaths = {"roomType", "resortZone"})
+    List<Room> findAllByRoomIdInAndDeletedFalse(Collection<String> roomIds);
 
     boolean existsByRoomNumberAndDeletedFalse(String roomNumber);
 
@@ -55,7 +58,7 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
      * Tìm phòng khả dụng: Phải đang ACTIVE và chưa bị xóa (kèm RoomType & RoomCategory)
      * Sắp xếp tự nhiên theo Tầng -> Độ dài số phòng -> Số phòng
      */
-    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
     @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
     List<Room> findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId, @Param("status") RoomStatus status);
 
@@ -65,24 +68,30 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
     /**
      * Tải danh sách phòng kèm luôn RoomType & RoomCategory trong 1 QUERY DUY NHẤT (Chống N+1)
      */
-    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
     @Query("SELECT r FROM Room r " +
             "WHERE (:status IS NULL OR r.status = :status) " +
             "AND (:floor IS NULL OR r.floor = :floor) " +
             "AND (:roomTypeId IS NULL OR r.roomType.roomTypeId = :roomTypeId) " +
+            "AND (:zoneId IS NULL OR r.resortZone.id = :zoneId) " +
             "AND r.deleted = false")
     Page<Room> searchRooms(
             @Param("status") RoomStatus status,
             @Param("floor") Integer floor,
             @Param("roomTypeId") String roomTypeId,
+            @Param("zoneId") String zoneId,
             Pageable pageable
     );
+
+    default Page<Room> searchRooms(RoomStatus status, Integer floor, String roomTypeId, Pageable pageable) {
+        return searchRooms(status, floor, roomTypeId, null, pageable);
+    }
 
     long countByDeletedFalse();
 
     long countByStatusAndDeletedFalse(RoomStatus status);
 
-    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory"})
+    @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
     @Query("SELECT r FROM Room r " +
             "WHERE (:status IS NULL OR r.status = :status) " +
             "AND (:floor IS NULL OR r.floor = :floor) " +
@@ -110,7 +119,7 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
      * Batch-load toàn bộ phòng vật lý đang hoạt động (trừ trạng thái bảo trì) cho nhiều Loại phòng trong 1 truy vấn
      * phục vụ tra cứu phòng trống và cho phép khách chọn đúng số phòng khi đặt.
      */
-    @EntityGraph(attributePaths = {"roomType"})
+    @EntityGraph(attributePaths = {"roomType", "resortZone"})
     @Query("SELECT r FROM Room r " +
             "WHERE r.roomType.roomTypeId IN :roomTypeIds " +
             "AND r.status <> :excludedStatus " +

@@ -62,6 +62,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -110,6 +111,8 @@ public class BookingServiceImpl implements BookingService {
                 request.getGuestId(),
                 request.getCheckInDate(),
                 request.getCheckOutDate(),
+                request.getExpectedCheckInTime(),
+                request.getExpectedCheckOutTime(),
                 request.getItems(),
                 request.getSourceType(),
                 request.getDepositAmount(),
@@ -146,6 +149,8 @@ public class BookingServiceImpl implements BookingService {
                 guest.getId(),
                 request.getCheckInDate(),
                 request.getCheckOutDate(),
+                request.getExpectedCheckInTime(),
+                request.getExpectedCheckOutTime(),
                 request.getItems(),
                 SourceType.WEBSITE,
                 null,
@@ -164,6 +169,8 @@ public class BookingServiceImpl implements BookingService {
             String guestId,
             LocalDate checkInDate,
             LocalDate checkOutDate,
+            LocalTime expectedCheckInTime,
+            LocalTime expectedCheckOutTime,
             List<BookingItemRequest> requestedItems,
             SourceType sourceType,
             BigDecimal explicitDepositAmount,
@@ -258,6 +265,8 @@ public class BookingServiceImpl implements BookingService {
                 booking.setGuestId(guest.getId());
                 booking.setCheckInDate(checkInDate);
                 booking.setCheckOutDate(checkOutDate);
+                booking.setExpectedCheckInTime(expectedCheckInTime);
+                booking.setExpectedCheckOutTime(expectedCheckOutTime);
                 booking.setSourceType(sourceType != null ? sourceType : SourceType.DIRECT);
                 booking.setFloorPreference(floorPreference != null ? floorPreference : FloorPreference.ANY);
                 booking.setViewPreference(viewPreference);
@@ -573,7 +582,8 @@ public class BookingServiceImpl implements BookingService {
                         .filter(r -> !r.isDeleted())
                         .collect(Collectors.toMap(Room::getId, r -> r));
 
-        RoomAutoAssigner.AssignmentResult assignmentResult = roomAutoAssigner.suggestAssignments(booking, candidatesByRoomType);
+        RoomAutoAssigner.AssignmentResult assignmentResult = roomAutoAssigner.suggestAssignments(
+                booking, candidatesByRoomType, assignedRoomMap);
 
         List<AutoAssignSuggestionResponse.ItemRoomSuggestion> itemSuggestions = new ArrayList<>();
         boolean allAssignable = true;
@@ -1053,6 +1063,8 @@ public class BookingServiceImpl implements BookingService {
                     .roomTypeId(rt.getId())
                     .roomTypeName(rt.getName())
                     .roomTypeCode(rt.getCode())
+                    .lodgingKind(rt.getLodgingKind())
+                    .bedroomCount(rt.getBedroomCount())
                     .roomCategoryId(category != null ? category.getId() : null)
                     .roomCategoryCode(category != null ? category.getCode() : null)
                     .roomCategoryName(category != null ? category.getName() : null)
@@ -1117,6 +1129,7 @@ public class BookingServiceImpl implements BookingService {
         return RoomAvailabilityResponse.AvailableRoomOption.builder()
                 .roomId(room.getId())
                 .roomNumber(room.getRoomNumber())
+                .zoneName(room.getResortZone() != null ? room.getResortZone().getName() : null)
                 .floor(room.getFloor())
                 .viewType(effectiveView)
                 .coverImageUrl(effectiveCover)

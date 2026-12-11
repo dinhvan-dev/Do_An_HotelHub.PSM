@@ -1,5 +1,6 @@
 package com.hotelhub.property.dto.request.roomtype;
 
+import com.hotelhub.property.domain.LodgingKind;
 import com.hotelhub.property.domain.RoomViewType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -60,7 +61,12 @@ public record RoomTypeUpdateRequest(
 
         Set<@NotBlank(message = "Tiện ích không được để trống") @Size(max = 100) String> amenities,
 
-        List<@NotBlank(message = "Đường dẫn ảnh không được để trống") @Size(max = 500) String> galleryImages
+        List<@NotBlank(message = "Đường dẫn ảnh không được để trống") @Size(max = 500) String> galleryImages,
+
+        LodgingKind lodgingKind,
+
+        @Min(value = 1, message = "Số phòng ngủ tối thiểu là 1")
+        Integer bedroomCount
 ) {
     public RoomTypeUpdateRequest {
         name = (name != null) ? name.trim() : null;

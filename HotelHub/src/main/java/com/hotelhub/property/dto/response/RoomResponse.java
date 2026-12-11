@@ -1,5 +1,6 @@
 package com.hotelhub.property.dto.response;
 
+import com.hotelhub.property.domain.LodgingKind;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomViewType;
 
@@ -37,6 +38,10 @@ public record RoomResponse(
         BigDecimal basePrice,
 
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String zoneId,
+        String zoneName,
+        LodgingKind lodgingKind,
+        Integer bedroomCount
 ) {
 }

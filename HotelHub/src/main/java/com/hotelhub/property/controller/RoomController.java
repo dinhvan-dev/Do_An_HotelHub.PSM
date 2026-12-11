@@ -83,9 +83,10 @@ public class RoomController {
             @RequestParam(required = false) RoomStatus status,
             @RequestParam(required = false) Integer floor,
             @RequestParam(required = false) String roomTypeId,
+            @RequestParam(required = false) String zoneId,
             @ParameterObject @PageableDefault(size = 20, sort = {"floor", "roomNumber"}, direction = Sort.Direction.ASC) Pageable pageable
     ) {
-        return ApiResponse.success(roomService.searchRooms(status, floor, roomTypeId, pageable));
+        return ApiResponse.success(roomService.searchRooms(status, floor, roomTypeId, zoneId, pageable));
     }
 
     /**

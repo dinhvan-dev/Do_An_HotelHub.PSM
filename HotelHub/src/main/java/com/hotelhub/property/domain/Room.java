@@ -19,7 +19,8 @@ import java.util.List;
         indexes = {
                 @Index(name = "idx_rooms_room_type_id", columnList = "room_type_id"),
                 @Index(name = "idx_rooms_type_status", columnList = "room_type_id, status"),
-                @Index(name = "idx_rooms_floor", columnList = "floor")
+                @Index(name = "idx_rooms_floor", columnList = "floor"),
+                @Index(name = "idx_rooms_resort_zone", columnList = "resort_zone_id")
         }
 )
 public class Room extends BaseEntity {
@@ -40,8 +41,12 @@ public class Room extends BaseEntity {
         @Column(name = "room_number", nullable = false, length = 20)
         private String roomNumber; // số phòng
 
-        @Column(name = "floor", nullable = false)
+        @Column(name = "floor")
         private Integer floor; // tầng
+
+        @ManyToOne(fetch = FetchType.LAZY)
+        @JoinColumn(name = "resort_zone_id", foreignKey = @ForeignKey(name = "fk_rooms_resort_zone"))
+        private ResortZone resortZone;
 
         @ManyToOne(fetch = FetchType.LAZY, optional = false)
         @JoinColumn(name = "room_type_id", nullable = false)

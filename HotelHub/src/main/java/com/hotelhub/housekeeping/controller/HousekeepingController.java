@@ -40,7 +40,7 @@ public class HousekeepingController {
      * 2. Nhân viên bắt đầu dọn phòng (PENDING -> IN_PROGRESS)
      */
     @PatchMapping("/tasks/{taskId}/start")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'HOUSEKEEPER')")
+    @PreAuthorize("hasRole('HOUSEKEEPER')")
     public ApiResponse<HousekeepingTaskResponse> startCleaning(@PathVariable String taskId,
             @AuthenticationPrincipal CustomUserDetails employee) {
         return ApiResponse.success("Đã bắt đầu công việc", housekeepingService.startCleaning(taskId, employee));
@@ -50,7 +50,7 @@ public class HousekeepingController {
      * 3. Nhân viên hoàn tất dọn phòng (IN_PROGRESS -> COMPLETED, mở phòng thành VACANT_CLEAN)
      */
     @PatchMapping("/tasks/{taskId}/complete")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'HOUSEKEEPER')")
+    @PreAuthorize("hasRole('HOUSEKEEPER')")
     public ApiResponse<HousekeepingTaskResponse> completeCleaning(
             @PathVariable String taskId,
             @AuthenticationPrincipal CustomUserDetails employee,
@@ -106,14 +106,15 @@ public class HousekeepingController {
     }
 
     /**
-     * 5. Lấy danh sách công việc dọn phòng (hỗ trợ lọc theo ?status=...&floor=...)
+     * Lấy danh sách công việc dọn phòng theo trạng thái, phân khu hoặc tầng.
      */
     @GetMapping("/tasks")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER')")
     public ApiResponse<List<HousekeepingTaskResponse>> getTasks(
             @RequestParam(required = false) TaskStatus status,
-            @RequestParam(required = false) Integer floor) {
-        return ApiResponse.success(housekeepingService.getTasks(status, floor));
+            @RequestParam(required = false) Integer floor,
+            @RequestParam(required = false) String zoneId) {
+        return ApiResponse.success(housekeepingService.getTasks(status, floor, zoneId));
     }
 
     /**

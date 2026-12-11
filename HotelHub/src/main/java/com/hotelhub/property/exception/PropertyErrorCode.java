@@ -26,7 +26,10 @@ public enum PropertyErrorCode implements ErrorCode {
     INVALID_IMAGE_FILE(2016, "Tệp ảnh không hợp lệ. Chỉ hỗ trợ định dạng JPG, PNG, WEBP hoặc GIF", HttpStatus.BAD_REQUEST),
     IMAGE_FILE_TOO_LARGE(2017, "Dung lượng ảnh vượt quá giới hạn cho phép (tối đa 10MB)", HttpStatus.PAYLOAD_TOO_LARGE),
     IMAGE_STORAGE_FAILED(2018, "Không thể lưu tệp ảnh lên máy chủ", HttpStatus.INTERNAL_SERVER_ERROR),
-    IMAGE_BATCH_TOO_LARGE(2019, "Tổng dung lượng ảnh vượt quá 50 MB mỗi lần tải", HttpStatus.PAYLOAD_TOO_LARGE);
+    IMAGE_BATCH_TOO_LARGE(2019, "Tổng dung lượng ảnh vượt quá 50 MB mỗi lần tải", HttpStatus.PAYLOAD_TOO_LARGE),
+    RESORT_ZONE_NOT_FOUND(2020, "Không tìm thấy phân khu lưu trú", HttpStatus.NOT_FOUND),
+    RESORT_ZONE_NAME_ALREADY_EXISTS(2021, "Tên phân khu đã tồn tại", HttpStatus.CONFLICT),
+    FLOOR_REQUIRED_FOR_BUILDING(2022, "Phòng thuộc khu tòa nhà phải có số tầng", HttpStatus.BAD_REQUEST);
 
     private final int code;
     private final String message;

@@ -1,5 +1,6 @@
 package com.hotelhub.booking.dto.response;
 
+import com.hotelhub.property.domain.LodgingKind;
 import com.hotelhub.property.domain.RoomViewType;
 import lombok.*;
 
@@ -17,6 +18,8 @@ public class RoomAvailabilityResponse {
     private String roomTypeId;
     private String roomTypeName;
     private String roomTypeCode;
+    private LodgingKind lodgingKind;
+    private Integer bedroomCount;
     private String roomCategoryId;
     private String roomCategoryCode;
     private String roomCategoryName;
@@ -50,6 +53,7 @@ public class RoomAvailabilityResponse {
     public static class AvailableRoomOption {
         private String roomId;
         private String roomNumber;
+        private String zoneName;
         private Integer floor;
         private RoomViewType viewType;
         private String coverImageUrl;

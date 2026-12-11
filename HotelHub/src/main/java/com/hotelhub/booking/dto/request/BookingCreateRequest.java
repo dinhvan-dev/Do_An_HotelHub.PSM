@@ -10,6 +10,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 @Getter
@@ -29,6 +30,9 @@ public class BookingCreateRequest {
     @NotNull(message = "Ngày trả phòng không được để trống")
     @Future(message = "Ngày trả phòng phải ở tương lai")
     private LocalDate checkOutDate;
+
+    private LocalTime expectedCheckInTime;
+    private LocalTime expectedCheckOutTime;
 
     @NotNull(message = "Nguồn đặt phòng không được để trống")
     @Builder.Default

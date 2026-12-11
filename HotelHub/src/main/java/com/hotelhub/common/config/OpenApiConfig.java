@@ -24,7 +24,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("HotelHub PMS API")
                         .version("v1.0")
-                        .description("Tài liệu REST API cho Hệ thống Quản lý Khách sạn & Nghỉ dưỡng HotelHub PMS.")
+                        .description("Tài liệu REST API cho hệ thống quản lý đặt phòng resort HotelHub PMS.")
                         .contact(new Contact()
                                 .name("HotelHub Engineering")
                                 .email("admin@hotelhub.com")))

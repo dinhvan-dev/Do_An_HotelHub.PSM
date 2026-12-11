@@ -9,6 +9,7 @@ import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,6 +55,12 @@ public class Booking extends BaseEntity {
 
         @Column(name = "check_out_date", nullable = false)
         private LocalDate checkOutDate; // Ngày trả phòng
+
+        @Column(name = "expected_check_in_time")
+        private LocalTime expectedCheckInTime;
+
+        @Column(name = "expected_check_out_time")
+        private LocalTime expectedCheckOutTime;
 
         @Enumerated(EnumType.STRING)
         @Column(name = "status", nullable = false, length = 20)

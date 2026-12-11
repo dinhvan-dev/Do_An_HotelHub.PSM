@@ -26,6 +26,8 @@ import com.hotelhub.guest.domain.GuestStatus;
 import com.hotelhub.guest.repository.GuestRepository;
 import com.hotelhub.guest.service.GuestService;
 import com.hotelhub.housekeeping.service.HousekeepingService;
+import com.hotelhub.property.domain.LodgingKind;
+import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomCategory;
 import com.hotelhub.property.domain.RoomStatus;
@@ -37,6 +39,8 @@ import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.redisson.api.RAtomicLong;
 import org.redisson.api.RLock;
@@ -47,6 +51,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -144,6 +149,9 @@ class BookingRoomSelectionTest {
         RoomType rt = sampleRoomType();
         Room r101 = Room.builder().roomId("room-101").roomNumber("101").floor(1).roomType(rt).status(RoomStatus.VACANT_CLEAN).active(true).build();
         Room r102 = Room.builder().roomId("room-102").roomNumber("102").floor(1).roomType(rt).viewType(RoomViewType.MOUNTAIN).coverImageUrl("/uploads/rooms/102.jpg").status(RoomStatus.VACANT_CLEAN).active(true).build();
+        ResortZone main = new ResortZone();
+        main.setName("Tòa chính");
+        r102.setResortZone(main);
 
         LocalDate checkIn = LocalDate.of(2026, 12, 10);
         LocalDate checkOut = LocalDate.of(2026, 12, 12);
@@ -172,15 +180,25 @@ class BookingRoomSelectionTest {
         assertEquals("102", resp.getAvailableRooms().get(1).getRoomNumber());
         assertEquals(RoomViewType.MOUNTAIN, resp.getAvailableRooms().get(1).getViewType());
         assertTrue(resp.getAvailableRooms().get(1).isHasCustomImages());
+        assertEquals("Tòa chính", resp.getAvailableRooms().get(1).getZoneName());
     }
 
-    @Test
-    void createGuestBookingWithSpecificRoomPersistsRoomIdAndLocksBothKeys() {
+    @ParameterizedTest
+    @EnumSource(LodgingKind.class)
+    void bookingOnePhysicalUnitLocksBothKeysAndChargesForOneUnit(LodgingKind lodgingKind) {
         RoomType rt = sampleRoomType();
+        rt.setLodgingKind(lodgingKind);
+        rt.setBedroomCount(lodgingKind == LodgingKind.ROOM ? 1 : 2);
+        String unitNumber = switch (lodgingKind) {
+            case ROOM -> "104";
+            case VILLA -> "V-01";
+            case BUNGALOW -> "B-03";
+        };
+        Integer floor = lodgingKind == LodgingKind.ROOM ? 1 : null;
         Room r104 = Room.builder()
                 .roomId("room-104")
-                .roomNumber("104")
-                .floor(1)
+                .roomNumber(unitNumber)
+                .floor(floor)
                 .roomType(rt)
                 .viewType(RoomViewType.GARDEN)
                 .status(RoomStatus.VACANT_CLEAN)
@@ -232,6 +250,8 @@ class BookingRoomSelectionTest {
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
                 .checkInDate(LocalDate.of(2026, 12, 10))
                 .checkOutDate(LocalDate.of(2026, 12, 12))
+                .expectedCheckInTime(LocalTime.of(16, 30))
+                .expectedCheckOutTime(LocalTime.of(10, 15))
                 .fullName("Nguyen Van A")
                 .phoneNumber("0901234567")
                 .payDepositOnline(false)
@@ -251,11 +271,16 @@ class BookingRoomSelectionTest {
 
         ArgumentCaptor<Booking> savedCaptor = ArgumentCaptor.forClass(Booking.class);
         verify(bookingRepository).save(savedCaptor.capture());
+        assertEquals(LocalTime.of(16, 30), savedCaptor.getValue().getExpectedCheckInTime());
+        assertEquals(LocalTime.of(10, 15), savedCaptor.getValue().getExpectedCheckOutTime());
+        assertEquals(1, savedCaptor.getValue().getItems().size());
         assertEquals("room-104", savedCaptor.getValue().getItems().get(0).getRoomId());
+        assertEquals(0, rt.getBasePrice().multiply(BigDecimal.valueOf(2))
+                .compareTo(savedCaptor.getValue().getTotalAmount()));
 
-        assertEquals("104", detail.getRoomNumber());
-        assertEquals("104", detail.getItems().get(0).getRoomNumber());
-        assertEquals(1, detail.getItems().get(0).getRoomFloor());
+        assertEquals(unitNumber, detail.getRoomNumber());
+        assertEquals(unitNumber, detail.getItems().get(0).getRoomNumber());
+        assertEquals(floor, detail.getItems().get(0).getRoomFloor());
         assertEquals(RoomViewType.GARDEN, detail.getItems().get(0).getRoomViewType());
     }
 
@@ -354,14 +379,14 @@ class BookingRoomSelectionTest {
                 null, RoomViewType.GARDEN, RoomViewType.GARDEN,
                 null, List.of(), null, null, List.of(),
                 "rt-std", "Standard Nature Room", "RT_STD", "cat-std", "Standard", BigDecimal.valueOf(500_000),
-                null, null
+                null, null, null, null, null, null
         );
         RoomResponse dto104 = new RoomResponse(
                 "room-104", "room-104", "104", 1, RoomStatus.VACANT_CLEAN, null, true,
                 RoomViewType.GARDEN, RoomViewType.GARDEN, RoomViewType.GARDEN,
                 null, List.of(), null, null, List.of(),
                 "rt-std", "Standard Nature Room", "RT_STD", "cat-std", "Standard", BigDecimal.valueOf(500_000),
-                null, null
+                null, null, null, null, null, null
         );
         when(propertyMapper.toResponse(r104)).thenReturn(dto104);
         when(propertyMapper.toRoomResponseList(any())).thenReturn(List.of(dto101, dto104));

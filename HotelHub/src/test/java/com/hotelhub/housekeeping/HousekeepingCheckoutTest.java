@@ -21,6 +21,8 @@ import com.hotelhub.housekeeping.domain.HousekeepingTask;
 import com.hotelhub.housekeeping.enums.TaskStatus;
 import com.hotelhub.housekeeping.enums.TaskType;
 import com.hotelhub.housekeeping.repository.HousekeepingTaskRepository;
+import com.hotelhub.property.domain.LodgingKind;
+import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
@@ -41,6 +43,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +86,8 @@ class HousekeepingCheckoutTest {
         Room first = room(RoomStatus.OCCUPIED);
         Room second = room(RoomStatus.OCCUPIED);
         Booking booking = booking(first, second);
+        booking.setExpectedCheckInTime(LocalTime.of(16, 30));
+        booking.setExpectedCheckOutTime(LocalTime.of(10, 15));
         String reception = bearer(Role.RECEPTIONIST);
         String attendant = bearer(Role.HOUSEKEEPER);
         String colleague = bearer(Role.HOUSEKEEPER);
@@ -131,6 +136,10 @@ class HousekeepingCheckoutTest {
             mvc.perform(post(checkout).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(cash))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
         }
+        mvc.perform(get("/api/v1/bookings/" + booking.getId()).header(AUTHORIZATION, reception))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.expectedCheckInTime").value("16:30"))
+                .andExpect(jsonPath("$.data.expectedCheckOutTime").value("10:15"));
         assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).singleElement()
                 .satisfies(payment -> {
                     assertThat(payment.getAmount()).isEqualByComparingTo("235000");
@@ -269,12 +278,83 @@ class HousekeepingCheckoutTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.taskStatus").value("CANCELLED"));
     }
 
+    @Test
+    void onlyHousekeepingStaffCanClaimAndCompleteCleaningWork() throws Exception {
+        Room room = room(RoomStatus.VACANT_DIRTY);
+        HousekeepingTask task = tasks.save(HousekeepingTask.builder()
+                .roomId(room.getId()).taskType(TaskType.CHECKOUT_CLEAN).build());
+        String path = HOUSEKEEPING + "/tasks/" + task.getId();
+        String admin = bearer(Role.ADMIN);
+        String manager = bearer(Role.MANAGER);
+        String attendant = bearer(Role.HOUSEKEEPER);
+
+        for (String supervisor : List.of(admin, manager)) {
+            mvc.perform(get(path).header(AUTHORIZATION, supervisor)).andExpect(status().isOk());
+            mvc.perform(patch(path + "/start").header(AUTHORIZATION, supervisor))
+                    .andExpect(status().isForbidden());
+        }
+
+        mvc.perform(patch(path + "/start").header(AUTHORIZATION, attendant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.assignedStaffId").isNotEmpty());
+
+        for (String supervisor : List.of(admin, manager)) {
+            mvc.perform(patch(path + "/complete").header(AUTHORIZATION, supervisor))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(patch(path + "/complete").header(AUTHORIZATION, attendant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.taskStatus").value("COMPLETED"));
+    }
+
     private Room room(RoomStatus status) {
+        return room(status, entityManager.getReference(ResortZone.class, ResortZone.MAIN_BUILDING_ID), 10, LodgingKind.ROOM);
+    }
+
+    @Test
+    void staffCanListZonesAndFilterCleaningTasksForAStandaloneZone() throws Exception {
+        ResortZone villaZone = new ResortZone();
+        villaZone.setName("Khu thử " + UUID.randomUUID());
+        villaZone.setKind(ResortZone.Kind.STANDALONE);
+        entityManager.persist(villaZone);
+
+        Room main = room(RoomStatus.VACANT_DIRTY);
+        Room villa = room(RoomStatus.VACANT_DIRTY, villaZone, null, LodgingKind.VILLA);
+        String reception = bearer(Role.RECEPTIONIST);
+        String housekeeping = bearer(Role.HOUSEKEEPER);
+        for (Room target : List.of(main, villa)) {
+            mvc.perform(post(HOUSEKEEPING + "/tasks").header(AUTHORIZATION, reception).contentType(APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("roomId", target.getId(), "taskType", "CHECKOUT_CLEAN"))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.zoneId").value(target.getResortZone().getId()));
+        }
+
+        for (String staff : List.of(reception, housekeeping)) {
+            mvc.perform(get("/api/v1/resort-zones").header(AUTHORIZATION, staff))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[?(@.id == '%s')].name", villaZone.getId()).value(contains(villaZone.getName())));
+        }
+        mvc.perform(post("/api/v1/resort-zones").header(AUTHORIZATION, reception).contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"Restricted zone\",\"kind\":\"STANDALONE\"}"))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get(HOUSEKEEPING + "/tasks").header(AUTHORIZATION, housekeeping)
+                        .param("status", "PENDING").param("zoneId", villaZone.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].roomId").value(villa.getId()))
+                .andExpect(jsonPath("$.data[0].zoneName").value(villaZone.getName()))
+                .andExpect(jsonPath("$.data[0].lodgingKind").value("VILLA"))
+                .andExpect(jsonPath("$.data[0].floor").isEmpty());
+    }
+
+    private Room room(RoomStatus status, ResortZone zone, Integer floor, LodgingKind kind) {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         RoomType type = RoomType.builder().name("HK Test").code("HK-" + suffix)
-                .basePrice(ROOM_TOTAL).maxOccupancy(2).build();
+                .basePrice(ROOM_TOTAL).maxOccupancy(2).lodgingKind(kind).build();
         entityManager.persist(type);
-        Room room = Room.builder().roomType(type).roomNumber(suffix).floor(10).status(status).build();
+        Room room = Room.builder().roomType(type).roomNumber(suffix).floor(floor).status(status)
+                .resortZone(zone).build();
         entityManager.persist(room);
         return room;
     }

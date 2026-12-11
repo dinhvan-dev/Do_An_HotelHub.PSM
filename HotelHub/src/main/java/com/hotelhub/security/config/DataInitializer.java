@@ -1,10 +1,12 @@
 package com.hotelhub.security.config;
 
+import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomCategory;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.domain.RoomViewType;
+import com.hotelhub.property.repository.ResortZoneRepository;
 import com.hotelhub.property.repository.RoomCategoryRepository;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
@@ -43,6 +45,7 @@ public class DataInitializer implements CommandLineRunner {
     private final RoomCategoryRepository roomCategoryRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final RoomRepository roomRepository;
+    private final ResortZoneRepository resortZoneRepository;
 
     @Value("${app.admin.username:admin}")
     private String adminUsername;
@@ -217,12 +220,14 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void addFloorRooms(List<Room> target, RoomType roomType, int floor, String note) {
+        ResortZone mainBuilding = resortZoneRepository.getReferenceById(ResortZone.MAIN_BUILDING_ID);
         for (int index = 1; index <= 4; index++) {
             String roomNumber = String.format("%d0%d", floor, index);
             if (!roomRepository.existsByRoomNumberAndDeletedFalse(roomNumber)) {
                 Room room = new Room();
                 room.setRoomNumber(roomNumber);
                 room.setFloor(floor);
+                room.setResortZone(mainBuilding);
                 room.setRoomType(roomType);
                 room.setStatus(RoomStatus.VACANT_CLEAN);
                 room.setNote(note);

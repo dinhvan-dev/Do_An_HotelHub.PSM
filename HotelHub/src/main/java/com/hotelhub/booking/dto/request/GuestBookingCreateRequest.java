@@ -10,6 +10,7 @@ import jakarta.validation.constraints.*;
 import lombok.*;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 @Getter
@@ -26,6 +27,9 @@ public class GuestBookingCreateRequest {
     @NotNull(message = "Ngày trả phòng không được để trống")
     @Future(message = "Ngày trả phòng phải ở tương lai")
     private LocalDate checkOutDate;
+
+    private LocalTime expectedCheckInTime;
+    private LocalTime expectedCheckOutTime;
 
     @NotEmpty(message = "Đơn đặt phòng phải có ít nhất một phòng")
     private List<@Valid BookingItemRequest> items;

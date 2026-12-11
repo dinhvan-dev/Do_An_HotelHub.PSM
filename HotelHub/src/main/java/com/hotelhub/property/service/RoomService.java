@@ -25,7 +25,7 @@ public interface RoomService {
 
     RoomResponse getRoomByNumber(String roomNumber);
 
-    PageResponse<RoomResponse> searchRooms(RoomStatus status, Integer floor, String roomTypeId, Pageable pageable);
+    PageResponse<RoomResponse> searchRooms(RoomStatus status, Integer floor, String roomTypeId, String zoneId, Pageable pageable);
 
     List<RoomResponse> getAvailableRoomsByRoomType(String roomTypeId);
 

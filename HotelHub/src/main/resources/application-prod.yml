@@ -18,12 +18,8 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: validate # Cần chuẩn bị schema PostgreSQL trước khi chạy profile prod
     show-sql: false
-
-  flyway:
-    enabled: true
-    baseline-version: 1 # Schema đang có trước khi Flyway quản lý migration
 
   data:
     redis:

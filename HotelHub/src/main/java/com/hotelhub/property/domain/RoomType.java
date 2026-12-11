@@ -2,8 +2,10 @@ package com.hotelhub.property.domain;
 
 import com.hotelhub.common.domain.BaseEntity;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Min;
 import lombok.*;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -51,6 +53,18 @@ public class RoomType extends BaseEntity {
         @ManyToOne(fetch = FetchType.LAZY)
         @JoinColumn(name = "room_category_id")
         private RoomCategory roomCategory; // Hạng phòng cha (Standard, Superior, Deluxe, Suite...)
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lodging_kind", nullable = false, length = 20)
+    @ColumnDefault("'ROOM'")
+    @Builder.Default
+    private LodgingKind lodgingKind = LodgingKind.ROOM;
+
+    @Min(1)
+    @Column(name = "bedroom_count", nullable = false)
+    @ColumnDefault("1")
+    @Builder.Default
+    private Integer bedroomCount = 1;
 
         @Column(name = "bed_configuration", length = 50)
         private String bedConfiguration; // Cấu hình giường VD: 1 Giường King, 2 Giường đơn Twin

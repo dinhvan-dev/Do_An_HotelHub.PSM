@@ -3,6 +3,7 @@ package com.hotelhub.booking.service;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.FloorPreference;
+import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
@@ -21,7 +22,7 @@ class RoomAutoAssignerTest {
 
     private final RoomAutoAssigner assigner = new RoomAutoAssigner();
 
-    private Room room(String id, String number, int floor, String note) {
+    private Room room(String id, String number, Integer floor, String note) {
         return Room.builder()
                 .roomId(id)
                 .roomNumber(number)
@@ -39,6 +40,77 @@ class RoomAutoAssignerTest {
                 .adults(2)
                 .children(0)
                 .build();
+    }
+
+    private ResortZone zone(String id, String name) {
+        ResortZone zone = new ResortZone();
+        zone.setId(id);
+        zone.setName(name);
+        return zone;
+    }
+
+    @Test
+    void prioritizesOneZoneAndFallsBackToAnotherWhenBothUnitsCannotFit() {
+        ResortZone west = zone("west", "Khu vườn");
+        ResortZone east = zone("east", "Khu biển");
+        Room quietEast = room("east-v01", "V-01", null, "Yên tĩnh");
+        Room westOne = room("west-b01", "B-01", null, "Gần sảnh");
+        Room westTwo = room("west-b02", "B-02", null, null);
+        quietEast.setResortZone(east);
+        westOne.setResortZone(west);
+        westTwo.setResortZone(west);
+        Booking booking = Booking.builder().preferQuietRoom(true)
+                .items(List.of(item("first", "garden-standard"), item("second", "garden-family")))
+                .build();
+
+        var combined = assigner.suggestAssignments(booking, Map.of(
+                "garden-standard", List.of(quietEast, westOne), "garden-family", List.of(westTwo)));
+        assertEquals(Map.of("first", westOne, "second", westTwo), combined.assignedByItemId());
+        assertTrue(combined.reasonsByItemId().get("first").stream().anyMatch(reason -> reason.contains("Khu vườn")));
+
+        var split = assigner.suggestAssignments(booking, Map.of(
+                "garden-standard", List.of(quietEast), "garden-family", List.of(westTwo)));
+        assertEquals(Map.of("first", quietEast, "second", westTwo), split.assignedByItemId());
+    }
+
+    @Test
+    void placesTheRemainingUnitInTheZoneOfTheGuestSelectedUnit() {
+        ResortZone west = zone("west", "Khu vườn");
+        Room reserved = room("reserved", "B-01", null, null);
+        reserved.setResortZone(west);
+        Room remainingWest = room("west-other", "B-02", null, "Gần sảnh");
+        remainingWest.setResortZone(zone("west", "Khu vườn"));
+        Room quietEast = room("east-other", "V-02", null, "Yên tĩnh");
+        quietEast.setResortZone(zone("east", "Khu biển"));
+        BookingItem fixed = item("fixed", "villa-type");
+        fixed.setRoomId(reserved.getId());
+        Booking booking = Booking.builder().preferQuietRoom(true)
+                .items(List.of(fixed, item("remaining", "villa-type"))).build();
+
+        var result = assigner.suggestAssignments(booking, Map.of(
+                "villa-type", List.of(reserved, quietEast, remainingWest)), Map.of(reserved.getId(), reserved));
+
+        assertEquals(Map.of("remaining", remainingWest), result.assignedByItemId());
+        assertTrue(result.reasonsByItemId().get("remaining").stream().anyMatch(reason -> reason.contains("Khu vườn")));
+    }
+
+    @Test
+    void assignsStandaloneUnitsWithoutFloorToMultiRoomBookings() {
+        Booking booking = Booking.builder()
+                .floorPreference(FloorPreference.HIGH)
+                .preferAdjacentRooms(true)
+                .items(List.of(item("item-1", "rt-villa"), item("item-2", "rt-villa")))
+                .build();
+
+        List<Room> candidates = List.of(
+                room("villa-1", "V-01", null, null),
+                room("villa-2", "V-02", null, null)
+        );
+        var result = assigner.suggestAssignments(booking, Map.of("rt-villa", candidates));
+
+        assertEquals(2, result.assignedByItemId().size());
+        assertTrue(result.reasonsByItemId().values().stream().flatMap(List::stream)
+                .noneMatch(reason -> reason.contains("Tầng")));
     }
 
     @Test

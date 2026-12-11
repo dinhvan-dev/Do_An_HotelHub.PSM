@@ -1,5 +1,7 @@
 package com.hotelhub.housekeeping.dto.response;
 
+import com.hotelhub.property.domain.LodgingKind;
+
 import com.hotelhub.housekeeping.enums.TaskPriority;
 import com.hotelhub.housekeeping.enums.TaskStatus;
 import com.hotelhub.housekeeping.enums.TaskType;
@@ -23,6 +25,9 @@ public class HousekeepingTaskResponse {
     private String roomId;
     private String roomNumber;       // VD: "302", "501" (Rất quan trọng cho hiển thị)
     private Integer floor;           // VD: 3 (Tiện lọc dọn phòng theo tầng)
+    private String zoneId;
+    private String zoneName;
+    private LodgingKind lodgingKind;
     private String roomTypeName;     // VD: "Deluxe King", "Standard Twin"
 
     // Thông tin nhân viên được phân công

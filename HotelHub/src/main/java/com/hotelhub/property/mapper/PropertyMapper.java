@@ -12,6 +12,7 @@ import org.mapstruct.AfterMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
+import org.mapstruct.NullValuePropertyMappingStrategy;
 import org.mapstruct.ReportingPolicy;
 
 import java.util.ArrayList;
@@ -42,6 +43,8 @@ public interface PropertyMapper {
     @Mapping(target = "roomCategory", ignore = true)
     @Mapping(target = "amenities", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
+    @Mapping(target = "lodgingKind", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    @Mapping(target = "bedroomCount", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     void updateEntityFromRequest(RoomTypeUpdateRequest request, @MappingTarget RoomType roomType);
 
     /**
@@ -81,12 +84,14 @@ public interface PropertyMapper {
      * Bỏ qua 'roomType', 'status' và 'galleryImages' để xử lý an toàn trong Service / @AfterMapping
      */
     @Mapping(target = "roomType", ignore = true)
+    @Mapping(target = "resortZone", ignore = true)
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "roomId", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
     Room toEntity(RoomRequest request);
 
     @Mapping(target = "roomType", ignore = true)
+    @Mapping(target = "resortZone", ignore = true)
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "roomId", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
@@ -121,6 +126,10 @@ public interface PropertyMapper {
     @Mapping(source = "roomType.roomCategory.categoryId", target = "roomCategoryId")
     @Mapping(source = "roomType.roomCategory.name", target = "roomCategoryName")
     @Mapping(source = "roomType.basePrice", target = "basePrice")
+    @Mapping(source = "resortZone.id", target = "zoneId")
+    @Mapping(source = "resortZone.name", target = "zoneName")
+    @Mapping(source = "roomType.lodgingKind", target = "lodgingKind")
+    @Mapping(source = "roomType.bedroomCount", target = "bedroomCount")
     RoomResponse toResponse(Room room);
 
     List<RoomResponse> toRoomResponseList(List<Room> rooms);

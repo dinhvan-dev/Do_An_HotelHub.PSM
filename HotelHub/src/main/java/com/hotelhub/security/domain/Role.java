@@ -10,7 +10,7 @@ import lombok.Getter;
 public enum Role {
 
     ADMIN("Quản trị viên hệ thống"),
-    MANAGER("Quản lý khách sạn"),
+    MANAGER("Quản lý resort"),
     RECEPTIONIST("Nhân viên lễ tân"),
     HOUSEKEEPER("Nhân viên buồng phòng"),
     ACCOUNTANT("Nhân viên kế toán"),

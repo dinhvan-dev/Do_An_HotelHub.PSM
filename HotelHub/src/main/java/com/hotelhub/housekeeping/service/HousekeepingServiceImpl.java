@@ -30,6 +30,7 @@ import com.hotelhub.security.domain.User;
 import com.hotelhub.security.domain.UserStatus;
 import com.hotelhub.security.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -131,7 +132,7 @@ public class HousekeepingServiceImpl implements HousekeepingService {
             }
             room.setStatus(RoomStatus.CLEANING);
         }
-        if (task.getAssignedStaffId() == null && hasRole(employee, Role.HOUSEKEEPER)) {
+        if (task.getAssignedStaffId() == null) {
             task.setAssignedStaffId(employee.getId());
         }
         task.setTaskStatus(TaskStatus.IN_PROGRESS);
@@ -158,7 +159,7 @@ public class HousekeepingServiceImpl implements HousekeepingService {
         } else if (!task.getTaskType().requiresOccupiedRoom()) {
             room.setStatus(RoomStatus.VACANT_CLEAN);
         }
-        if (task.getAssignedStaffId() == null && hasRole(employee, Role.HOUSEKEEPER)) {
+        if (task.getAssignedStaffId() == null) {
             task.setAssignedStaffId(employee.getId());
         }
         task.setTaskStatus(TaskStatus.COMPLETED);
@@ -206,7 +207,7 @@ public class HousekeepingServiceImpl implements HousekeepingService {
     @Override
     public List<HousekeepingTaskResponse> getMinibarChecks(String bookingId) {
         return responses(minibarChecks(bookingId).stream()
-                .filter(task -> task.getTaskStatus() != TaskStatus.CANCELLED).toList(), null);
+                .filter(task -> task.getTaskStatus() != TaskStatus.CANCELLED).toList(), null, null);
     }
 
     @Override
@@ -283,11 +284,11 @@ public class HousekeepingServiceImpl implements HousekeepingService {
     }
 
     @Override
-    public List<HousekeepingTaskResponse> getTasks(TaskStatus status, Integer floor) {
+    public List<HousekeepingTaskResponse> getTasks(TaskStatus status, Integer floor, String zoneId) {
         List<HousekeepingTask> tasks = status == null
                 ? housekeepingTaskRepository.findAllByDeletedFalseOrderByCreatedAtDesc()
                 : housekeepingTaskRepository.findAllByTaskStatusAndDeletedFalseOrderByCreatedAtDesc(status);
-        return responses(tasks, floor);
+        return responses(tasks, floor, zoneId);
     }
 
     @Override
@@ -310,9 +311,10 @@ public class HousekeepingServiceImpl implements HousekeepingService {
                 .build();
     }
 
-    private List<HousekeepingTaskResponse> responses(List<HousekeepingTask> tasks, Integer floor) {
+    private List<HousekeepingTaskResponse> responses(List<HousekeepingTask> tasks, Integer floor, String zoneId) {
+        if (tasks.isEmpty()) return List.of();
         var roomIds = tasks.stream().map(HousekeepingTask::getRoomId).collect(Collectors.toSet());
-        var rooms = roomRepository.findAllById(roomIds).stream().filter(room -> !room.isDeleted())
+        var rooms = roomRepository.findAllByRoomIdInAndDeletedFalse(roomIds).stream()
                 .collect(Collectors.toMap(Room::getId, Function.identity()));
         var staffIds = tasks.stream().map(HousekeepingTask::getAssignedStaffId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
@@ -320,7 +322,9 @@ public class HousekeepingServiceImpl implements HousekeepingService {
                 .collect(Collectors.toMap(User::getId, Function.identity()));
         return tasks.stream().filter(task -> {
             Room room = rooms.get(task.getRoomId());
-            return floor == null || (room != null && floor.equals(room.getFloor()));
+            return (floor == null || (room != null && floor.equals(room.getFloor())))
+                    && (zoneId == null || (room != null && room.getResortZone() != null
+                    && zoneId.equals(room.getResortZone().getId())));
         }).map(task -> housekeepingMapper.toResponse(task, rooms.get(task.getRoomId()),
                 task.getAssignedStaffId() == null ? null : staff.get(task.getAssignedStaffId()))).toList();
     }
@@ -387,14 +391,13 @@ public class HousekeepingServiceImpl implements HousekeepingService {
     }
 
     private void requireAssignee(HousekeepingTask task, CustomUserDetails employee) {
-        if (task.getAssignedStaffId() != null && !task.getAssignedStaffId().equals(employee.getId())
-                && !hasRole(employee, Role.ADMIN) && !hasRole(employee, Role.MANAGER)) {
+        if (employee == null || employee.getAuthorities().stream()
+                .noneMatch(authority -> Role.HOUSEKEEPER.getAuthority().equals(authority.getAuthority()))) {
+            throw new AccessDeniedException("Chỉ nhân viên buồng phòng được thực hiện công việc này");
+        }
+        if (task.getAssignedStaffId() != null && !task.getAssignedStaffId().equals(employee.getId())) {
             throw new BusinessException(HousekeepingErrorCode.TASK_ASSIGNED_TO_OTHER);
         }
-    }
-
-    private boolean hasRole(CustomUserDetails employee, Role role) {
-        return employee.getAuthorities().stream().anyMatch(authority -> role.getAuthority().equals(authority.getAuthority()));
     }
 
     private void requireActive(HousekeepingTask task) {

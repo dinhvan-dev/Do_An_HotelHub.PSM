@@ -4,6 +4,7 @@ import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.housekeeping.repository.HousekeepingTaskRepository;
 import com.hotelhub.housekeeping.service.HousekeepingServiceImpl;
+import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
@@ -26,10 +27,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -41,6 +43,7 @@ public class RoomServiceImpl implements RoomService {
     private final RoomTypeRepository roomTypeRepository;
     private final PropertyMapper propertyMapper;
     private final HousekeepingTaskRepository housekeepingTaskRepository;
+    private final ResortZoneService zoneService;
 
     // =========================================================================
     // 1. TẠO MỚI PHÒNG
@@ -59,6 +62,7 @@ public class RoomServiceImpl implements RoomService {
 
         Room room = propertyMapper.toEntity(request);
         room.setRoomType(roomType);
+        room.setResortZone(resolveZone(request, null));
         room.setStatus(RoomStatus.VACANT_CLEAN); // Khởi tạo an toàn: phòng trống sạch
 
         try {
@@ -100,6 +104,7 @@ public class RoomServiceImpl implements RoomService {
             room.setRoomType(newRoomType);
         }
 
+        room.setResortZone(resolveZone(request, room.getResortZone()));
         propertyMapper.updateEntityFromRequest(request, room);
         try {
             Room updatedRoom = roomRepository.save(room);
@@ -178,8 +183,8 @@ public class RoomServiceImpl implements RoomService {
     }
 
     @Override
-    public PageResponse<RoomResponse> searchRooms(RoomStatus status, Integer floor, String roomTypeId, Pageable pageable) {
-        Page<Room> page = roomRepository.searchRooms(status, floor, roomTypeId, pageable);
+    public PageResponse<RoomResponse> searchRooms(RoomStatus status, Integer floor, String roomTypeId, String zoneId, Pageable pageable) {
+        Page<Room> page = roomRepository.searchRooms(status, floor, roomTypeId, zoneId, pageable);
         return PageResponse.from(page.map(propertyMapper::toResponse));
     }
 
@@ -220,13 +225,10 @@ public class RoomServiceImpl implements RoomService {
         // 1. Lấy danh sách các phòng thỏa mãn điều kiện từ Database
         List<Room> rooms = roomRepository.findRoomsForFloorPlan(status, floor, roomTypeId);
 
-        // 2. Gom nhóm các phòng theo Tầng (Dùng TreeMap để các tầng luôn tự sắp xếp tăng dần: Tầng 1 -> 2 -> 3...)
-        Map<Integer, List<Room>> roomsByFloor = rooms.stream()
-                .collect(Collectors.groupingBy(
-                        Room::getFloor,
-                        TreeMap::new,
-                        Collectors.toList()
-                ));
+        Map<Integer, List<Room>> roomsByFloor = new TreeMap<>(Comparator.nullsLast(Comparator.naturalOrder()));
+        for (Room room : rooms) {
+            roomsByFloor.computeIfAbsent(room.getFloor(), ignored -> new ArrayList<>()).add(room);
+        }
 
         // 3. Chuyển đổi từng tầng thành FloorPlanResponse
         return roomsByFloor.entrySet().stream()
@@ -321,6 +323,19 @@ public class RoomServiceImpl implements RoomService {
     private Room findEntityById(String id) {
         return roomRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
+    }
+
+    private ResortZone resolveZone(RoomRequest request, ResortZone currentZone) {
+        ResortZone zone = currentZone;
+        if (request.zoneId() != null) {
+            zone = zoneService.getZone(request.zoneId());
+        } else if (zone == null) {
+            zone = zoneService.getZone(ResortZone.MAIN_BUILDING_ID);
+        }
+        if (zone.getKind() == ResortZone.Kind.BUILDING && request.floor() == null) {
+            throw new BusinessException(PropertyErrorCode.FLOOR_REQUIRED_FOR_BUILDING);
+        }
+        return zone;
     }
 
     private Room lockRoom(String id) {

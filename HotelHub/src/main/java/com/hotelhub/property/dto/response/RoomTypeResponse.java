@@ -1,5 +1,6 @@
 package com.hotelhub.property.dto.response;
 
+import com.hotelhub.property.domain.LodgingKind;
 import com.hotelhub.property.domain.RoomViewType;
 
 import java.math.BigDecimal;
@@ -29,6 +30,8 @@ public record RoomTypeResponse(
         Set<String> amenities,
         List<String> galleryImages,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        LodgingKind lodgingKind,
+        Integer bedroomCount
 ) {
 }

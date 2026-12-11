@@ -38,6 +38,9 @@ public interface HousekeepingMapper {
     @Mapping(target = "updatedAt", source = "task.updatedAt")
     @Mapping(target = "roomNumber", source = "room.roomNumber")
     @Mapping(target = "floor", source = "room.floor")
+    @Mapping(target = "zoneId", source = "room.resortZone.id")
+    @Mapping(target = "zoneName", source = "room.resortZone.name")
+    @Mapping(target = "lodgingKind", source = "room.roomType.lodgingKind")
     @Mapping(target = "roomTypeName", source = "room.roomType.name")
     @Mapping(target = "assignedStaffName", source = "staff.fullName")
     HousekeepingTaskResponse toResponse(HousekeepingTask task, Room room, User staff);

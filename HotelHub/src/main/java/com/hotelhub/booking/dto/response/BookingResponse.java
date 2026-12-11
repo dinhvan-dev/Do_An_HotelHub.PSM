@@ -1,5 +1,6 @@
 package com.hotelhub.booking.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.domain.FloorPreference;
 import com.hotelhub.booking.domain.SourceType;
@@ -9,6 +10,7 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 @Getter
 @Setter
@@ -27,6 +29,10 @@ public class BookingResponse {
     private String roomNumber;
     private LocalDate checkInDate;
     private LocalDate checkOutDate;
+    @JsonFormat(pattern = "HH:mm")
+    private LocalTime expectedCheckInTime;
+    @JsonFormat(pattern = "HH:mm")
+    private LocalTime expectedCheckOutTime;
     private Integer totalNights;
     private BookingStatus status;
     private SourceType sourceType;

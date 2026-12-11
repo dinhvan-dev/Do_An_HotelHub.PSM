@@ -1,14 +1,18 @@
 package com.hotelhub.property.service;
 
+import com.hotelhub.common.exception.BusinessException;
+import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
 import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.domain.RoomViewType;
 import com.hotelhub.property.dto.request.room.RoomRequest;
 import com.hotelhub.property.dto.response.RoomResponse;
+import com.hotelhub.property.exception.PropertyErrorCode;
 import com.hotelhub.property.mapper.PropertyMapper;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -26,8 +30,18 @@ class RoomServiceImplTest {
     private final RoomRepository roomRepository = mock(RoomRepository.class);
     private final RoomTypeRepository roomTypeRepository = mock(RoomTypeRepository.class);
     private final PropertyMapper propertyMapper = Mappers.getMapper(PropertyMapper.class);
+    private final ResortZoneService zoneService = mock(ResortZoneService.class);
+    private final ResortZone mainBuilding = new ResortZone();
     private final RoomServiceImpl roomService = new RoomServiceImpl(roomRepository, roomTypeRepository, propertyMapper,
-            mock(com.hotelhub.housekeeping.repository.HousekeepingTaskRepository.class));
+            mock(com.hotelhub.housekeeping.repository.HousekeepingTaskRepository.class), zoneService);
+
+    @BeforeEach
+    void setUpMainBuilding() {
+        mainBuilding.setId(ResortZone.MAIN_BUILDING_ID);
+        mainBuilding.setName("Tòa chính");
+        mainBuilding.setKind(ResortZone.Kind.BUILDING);
+        when(zoneService.getZone(ResortZone.MAIN_BUILDING_ID)).thenReturn(mainBuilding);
+    }
 
     @Test
     void createRoomWithoutOwnImageInheritsEffectiveImagesFromRoomType() {
@@ -57,6 +71,7 @@ class RoomServiceImplTest {
         RoomResponse response = roomService.createRoom(request);
 
         assertEquals("room-305", response.id());
+        assertEquals(ResortZone.MAIN_BUILDING_ID, response.zoneId());
         assertNull(response.viewType());
         assertEquals(RoomViewType.OCEAN, response.roomTypeViewType());
         assertEquals(RoomViewType.OCEAN, response.effectiveViewType());
@@ -86,6 +101,7 @@ class RoomServiceImplTest {
                 .roomId("room-101")
                 .roomNumber("101")
                 .floor(1)
+                .resortZone(mainBuilding)
                 .roomType(roomType)
                 .status(RoomStatus.VACANT_CLEAN)
                 .active(true)
@@ -124,6 +140,43 @@ class RoomServiceImplTest {
         assertTrue(reverted.galleryImages().isEmpty());
         assertEquals("/hotelhub/uploads/rooms/std-default.jpg", reverted.effectiveCoverImageUrl());
         assertEquals(List.of("/hotelhub/uploads/rooms/std-default.jpg"), reverted.effectiveGalleryImages());
+    }
+
+    @Test
+    void standaloneZoneAcceptsAUnitWithoutFloorButBuildingRejectsIt() {
+        ResortZone villaZone = new ResortZone();
+        villaZone.setId("villa-zone");
+        villaZone.setName("Khu Villa ven biển");
+        villaZone.setKind(ResortZone.Kind.STANDALONE);
+        RoomType type = RoomType.builder().roomTypeId("rt-villa").name("Villa").build();
+        when(zoneService.getZone(villaZone.getId())).thenReturn(villaZone);
+        when(roomTypeRepository.findById(type.getId())).thenReturn(Optional.of(type));
+        when(roomRepository.save(any(Room.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var standaloneRequest = new RoomRequest("V-01", null, type.getId(), null,
+                null, true, null, null, villaZone.getId());
+        var unit = roomService.createRoom(standaloneRequest);
+        assertNull(unit.floor());
+        assertEquals(villaZone.getId(), unit.zoneId());
+        assertEquals(villaZone.getName(), unit.zoneName());
+
+        var buildingRequest = new RoomRequest("102", null, type.getId(), null, true);
+        BusinessException failure = assertThrows(BusinessException.class, () -> roomService.createRoom(buildingRequest));
+        assertEquals(PropertyErrorCode.FLOOR_REQUIRED_FOR_BUILDING, failure.getErrorCode());
+    }
+
+    @Test
+    void floorPlanIncludesStandaloneUnitsAfterBuildingFloors() {
+        Room villa = Room.builder().roomNumber("V-01").build();
+        Room buildingRoom = Room.builder().roomNumber("101").floor(1).build();
+        when(roomRepository.findRoomsForFloorPlan(null, null, null)).thenReturn(List.of(villa, buildingRoom));
+
+        var floorPlan = roomService.getFloorPlan(null, null, null);
+
+        assertEquals(2, floorPlan.size());
+        assertEquals(1, floorPlan.get(0).floor());
+        assertNull(floorPlan.get(1).floor());
+        assertEquals("V-01", floorPlan.get(1).rooms().getFirst().roomNumber());
     }
 
     @Test

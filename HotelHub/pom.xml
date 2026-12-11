@@ -12,7 +12,7 @@
 	<artifactId>hotelhub</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>HotelHub</name>
-	<description>Hotel Management System - Modular Monolith</description>
+	<description>HotelHub Resort Booking and Operations - Modular Monolith</description>
 	<url/>
 	<licenses>
 		<license/>
@@ -64,16 +64,6 @@
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
-		</dependency>
-
-		<!-- Database Migration: Flyway -->
-		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 
 		<dependency>
