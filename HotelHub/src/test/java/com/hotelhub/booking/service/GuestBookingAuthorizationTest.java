@@ -4,13 +4,13 @@ import com.hotelhub.billing.repository.PaymentRepository;
 import com.hotelhub.billing.service.BillingService;
 import com.hotelhub.billing.service.WalletService;
 import com.hotelhub.booking.controller.BookingController;
-import com.hotelhub.booking.domain.Booking;
-import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.dto.request.BookingCancelRequest;
+import com.hotelhub.booking.exception.BookingErrorCode;
 import com.hotelhub.booking.mapper.BookingMapper;
 import com.hotelhub.booking.repository.BookingItemRepository;
 import com.hotelhub.booking.repository.BookingRepository;
 import com.hotelhub.booking.statemachine.BookingStateValidator;
+import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.repository.GuestRepository;
 import com.hotelhub.guest.service.GuestService;
@@ -72,6 +72,7 @@ class GuestBookingAuthorizationTest {
 
             // Được phép gọi self-service /my
             assertDoesNotThrow(() -> bookingController.getMyBookings(guestPrincipal, null, PageRequest.of(0, 10)));
+            assertDoesNotThrow(() -> bookingController.getCheckInNotices(guestPrincipal));
             assertDoesNotThrow(() -> bookingController.getMyBookingById(guestPrincipal, "bk-1"));
 
             // Bị chặn ở endpoint nội bộ Lễ tân / Quản trị
@@ -106,22 +107,21 @@ class GuestBookingAuthorizationTest {
                 mock(RedissonClient.class),
                 mock(KafkaTemplate.class),
                 mock(HousekeepingService.class),
-                mock(TransactionTemplate.class)
+                mock(TransactionTemplate.class),
+                null
         );
 
         Guest guestA = Guest.builder().guestId("guest-A").userId("user-A").build();
-        Booking bookingOfB = Booking.builder()
-                .bookingId("bk-B")
-                .guestId("guest-B")
-                .status(BookingStatus.PENDING)
-                .build();
-
         when(guestRepo.findByUserIdAndDeletedFalse("user-A")).thenReturn(Optional.of(guestA));
-        when(bookingRepo.findByIdWithItems("bk-B")).thenReturn(Optional.of(bookingOfB));
 
-        assertThrows(AccessDeniedException.class, () -> service.getMyBookingById("user-A", "bk-B"));
+        assertEquals(BookingErrorCode.BOOKING_NOT_FOUND,
+                assertThrows(BusinessException.class, () -> service.getMyBookingById("user-A", "bk-B")).getErrorCode());
         BookingCancelRequest cancelReq = new BookingCancelRequest();
         cancelReq.setReason("Thay đổi kế hoạch");
-        assertThrows(AccessDeniedException.class, () -> service.cancelMyBooking("user-A", "bk-B", cancelReq));
+        assertEquals(BookingErrorCode.BOOKING_NOT_FOUND,
+                assertThrows(BusinessException.class, () -> service.cancelMyBooking("user-A", "bk-B", cancelReq)).getErrorCode());
+        verify(bookingRepo).findOwnedWithItems("bk-B", "guest-A");
+        verify(bookingRepo).findOwnedForUpdate("bk-B", "guest-A");
+        verifyNoMoreInteractions(bookingRepo);
     }
 }

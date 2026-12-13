@@ -27,6 +27,11 @@ import java.util.Set;
 @NoArgsConstructor
 @AllArgsConstructor
 public class RoomType extends BaseEntity {
+        public static int totalGuestCapacity(int maxOccupancy, Integer extraAdultsAllowed, Integer extraChildrenAllowed) {
+                return maxOccupancy
+                            + (extraAdultsAllowed != null ? extraAdultsAllowed : 0)
+                            + (extraChildrenAllowed != null ? extraChildrenAllowed : 0);
+        }
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)

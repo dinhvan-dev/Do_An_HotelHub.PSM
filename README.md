@@ -32,8 +32,12 @@ HotelHub phục vụ một resort với ba loại chỗ ở: phòng trong tòa, 
 
 Với cấu hình mặc định hoặc profile `dev`, Hibernate tạo bảng trên database PostgreSQL đã được tạo. Backend nạp phân khu từ `db/seed-resort-zones.sql`, bổ sung ràng buộc trong `db/schema-resort.sql` rồi khởi tạo tài khoản quản trị và danh mục mặc định nếu cần. Profile `prod` yêu cầu schema đã được chuẩn bị vì Hibernate chạy ở chế độ `validate`.
 
+Khi cập nhật Booking Assistant trên `prod`, chạy [script tạo bảng bản nháp](HotelHub/src/main/resources/db/assistant-booking-drafts.sql) trên PostgreSQL trước khi khởi động bản backend mới.
+
 - [Nạp danh mục demo resort](scripts/seed-resort-catalog.ps1)
 - [Nạp tài khoản và đơn kiểm thử resort](scripts/seed-resort-workflows.sql)
 - [Hướng dẫn chạy hạ tầng Docker](docker/README.md)
 - [Tài liệu kiểm thử API](docs/HOTELHUB_API_TESTING_DOCUMENT.md)
+- [Kiến trúc và vận hành AI Assistant](docs/assistant/02-technical.md)
+- [Báo cáo kiểm thử AI Assistant](docs/assistant/07-testing.md)
 - [Bộ sưu tập Postman](docs/HotelHub_API_Collection.postman_collection.json)

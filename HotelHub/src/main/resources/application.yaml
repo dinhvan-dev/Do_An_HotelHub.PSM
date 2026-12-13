@@ -3,6 +3,12 @@ server:
   servlet:
     context-path: /hotelhub
 
+# The default Spring AI retry listener logs the full provider exception even on the last attempt.
+# GeminiAiClient logs the status and call ID without the response body.
+logging:
+  level:
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: ERROR
+
 spring:
   application:
     name: HotelHub-PMS
@@ -11,6 +17,30 @@ spring:
     import:
       - optional:file:.env[.properties]
       - optional:file:HotelHub/.env[.properties]
+
+  ai:
+    model:
+      chat: google-genai
+    chat:
+      client:
+        observations:
+          log-prompt: false
+      observations:
+        log-prompt: false
+        log-completion: false
+        include-error-logging: false
+    tools:
+      observations:
+        include-content: false
+    retry:
+      max-attempts: 1
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY}
+        chat:
+          options:
+            model: ${GEMINI_MODEL}
+            temperature: ${GEMINI_TEMPERATURE:0.3}
 
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/hotelhub}
@@ -76,14 +106,27 @@ app:
   upload:
     room-image-dir: uploads/rooms
 
-# ===================================================================
+
 # CẤU HÌNH CỔNG THANH TOÁN VNPAY (MÔI TRƯỜNG SANDBOX TEST)
-# ===================================================================
+
 vnpay:
-  tmn-code: ${VNPAY_TMN_CODE:}                            # Mã định danh Merchant test VNPAY
+  tmn-code: ${VNPAY_TMN_CODE:}      # Mã định danh Merchant test VNPAY
   hash-secret: ${VNPAY_HASH_SECRET:} # Khóa bí mật tạo chữ ký HMAC-SHA512
   payment-url: ${VNPAY_PAYMENT_URL:https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html} # Cổng thanh toán Sandbox
   return-url: ${VNPAY_RETURN_URL:http://localhost:5173/payment/callback}      # Frontend nhận kết quả
   version: "2.1.0"
   command: "pay"
-  order-type: "other"                                            # Loại hàng hóa dịch vụ: Lưu trú / Khách sạn
+  order-type: "other"
+
+
+hotelhub:
+  assistant:
+    max-message-length: 2000
+    history-limit: ${ASSISTANT_HISTORY_LIMIT:12}
+    history-max-chars: ${ASSISTANT_HISTORY_MAX_CHARS:4000}
+    request-timeout: ${ASSISTANT_REQUEST_TIMEOUT:45s}
+    provider-timeout: ${GEMINI_HTTP_TIMEOUT:18s}
+    provider-max-attempts: ${GEMINI_MAX_ATTEMPTS:2}
+    max-concurrent-requests: ${ASSISTANT_MAX_CONCURRENT_REQUESTS:8}
+    max-tool-calls: ${ASSISTANT_MAX_TOOL_CALLS:6}
+    native-structured-output: ${ASSISTANT_NATIVE_STRUCTURED_OUTPUT:false}

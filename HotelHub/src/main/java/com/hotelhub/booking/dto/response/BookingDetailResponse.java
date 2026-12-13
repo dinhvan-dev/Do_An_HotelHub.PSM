@@ -33,6 +33,16 @@ public class BookingDetailResponse {
     private LocalDate checkOutDate;
     @JsonFormat(pattern = "HH:mm")
     private LocalTime expectedCheckInTime;
+
+    public java.time.Instant getCheckInDeadline() {
+        return com.hotelhub.booking.domain.CheckInPolicy.deadline(checkInDate, expectedCheckInTime);
+    }
+
+    public String getCheckInNotice() {
+        return com.hotelhub.booking.domain.CheckInPolicy.notice(status, checkInDate, expectedCheckInTime,
+                java.time.Instant.now(), false);
+    }
+
     @JsonFormat(pattern = "HH:mm")
     private LocalTime expectedCheckOutTime;
     private Integer totalNights;
@@ -45,7 +55,13 @@ public class BookingDetailResponse {
     private BigDecimal totalAmount;
     private BigDecimal depositAmount;
     private BigDecimal paidAmount;
+    private BigDecimal lateCancellationFee;
+
+    public Instant getFreeCancellationUntil() {
+        return com.hotelhub.booking.domain.CancellationPolicy.freeUntil(checkInDate, expectedCheckInTime);
+    }
     private BigDecimal refundedToWalletAmount;
+    private BigDecimal totalRefunded;
     private String specialRequests;
     private String cancelReason;
     private Instant cancelledAt;

@@ -1,7 +1,5 @@
-# ==============================================================================
 # CẤU HÌNH MÔI TRƯỜNG PRODUCTION
 # Các thông số nhạy cảm được nạp từ biến môi trường hệ thống (Environment Variables)
-# ==============================================================================
 spring:
   config:
     activate:
@@ -18,7 +16,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: validate # Cần chuẩn bị schema PostgreSQL trước khi chạy profile prod
+      ddl-auto: validate
     show-sql: false
 
   data:

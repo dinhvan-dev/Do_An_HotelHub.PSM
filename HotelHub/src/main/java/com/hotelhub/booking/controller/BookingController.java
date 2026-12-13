@@ -5,6 +5,7 @@ import com.hotelhub.booking.dto.request.*;
 import com.hotelhub.booking.dto.response.AutoAssignSuggestionResponse;
 import com.hotelhub.booking.dto.response.BookingDetailResponse;
 import com.hotelhub.booking.dto.response.BookingResponse;
+import com.hotelhub.booking.dto.response.BookingNotice;
 import com.hotelhub.booking.dto.response.RoomAvailabilityResponse;
 import com.hotelhub.booking.exception.BookingErrorCode;
 import com.hotelhub.booking.service.BookingService;
@@ -60,6 +61,12 @@ public class BookingController {
             @ParameterObject @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ApiResponse.success(bookingService.getMyBookings(currentUser.getId(), status, pageable));
+    }
+
+    @GetMapping("/my/check-in-notices")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<List<BookingNotice>> getCheckInNotices(@AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ApiResponse.success(bookingService.getCheckInNotices(currentUser.getId()));
     }
 
     @GetMapping("/my/{id}")

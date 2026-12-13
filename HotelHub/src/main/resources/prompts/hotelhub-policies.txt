@@ -1,0 +1,15 @@
+Thông tin đặt phòng HotelHub Resort & Spa
+
+- Giờ nhận phòng mặc định trên hệ thống là 14 giờ và giờ trả phòng mặc định là 12 giờ theo giờ Việt Nam.
+Khách có thể nhập giờ dự kiến trong biểu mẫu đặt phòng.
+Với yêu cầu nhận sớm hoặc trả muộn, khách cần xác nhận với bộ phận đặt phòng.
+
+- Giá tra cứu là giá cơ bản của một phòng mỗi đêm bằng VND.
+Trang đặt phòng kiểm tra lại tình trạng phòng và tính khoản thanh toán theo thông tin đơn.
+
+- Bản nháp dùng để tiếp tục quy trình đặt phòng.
+Tình trạng giữ phòng và xác nhận đơn được thể hiện trong luồng đặt phòng của HotelHub.
+
+- Hủy trước giờ nhận phòng dự kiến ít nhất 30 phút được hoàn toàn bộ số tiền đã thanh toán vào Ví HotelHub.
+Hủy muộn hơn nhưng trước hạn nhận phòng, resort giữ 30% tổng giá một đêm của các phòng trong đơn và hoàn phần đã trả vượt mức này, kể cả đơn nhiều đêm.
+Hạn nhận phòng là 2 giờ sau giờ dự kiến. Nếu khách chưa nhận phòng khi hết hạn, đơn tự hủy và không hoàn tiền.

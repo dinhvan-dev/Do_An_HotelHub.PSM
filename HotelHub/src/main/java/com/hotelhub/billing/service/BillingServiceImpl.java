@@ -15,6 +15,7 @@ import com.hotelhub.billing.repository.BookingChargeRepository;
 import com.hotelhub.billing.repository.PaymentRepository;
 import com.hotelhub.billing.repository.PaymentSummaryProjection;
 import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.domain.CancellationPolicy;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.exception.BookingErrorCode;
@@ -130,7 +131,7 @@ public class BillingServiceImpl implements BillingService {
         Booking booking = bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
-        if (booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.NO_SHOW) {
             throw new BusinessException(BillingErrorCode.CANNOT_ADD_CHARGE_TO_COMPLETED_BOOKING);
         }
 
@@ -347,6 +348,7 @@ public class BillingServiceImpl implements BillingService {
             throw new BusinessException(BillingErrorCode.CANNOT_ADD_CHARGE_TO_COMPLETED_BOOKING);
         }
 
+        com.hotelhub.booking.domain.CheckInPolicy.requireOpen(booking.getCheckInDate(), booking.getExpectedCheckInTime());
         // 1. Lấy danh sách hạng phòng DUY NHẤT để khóa phân tán (tránh trùng lặp khóa)
         List<String> sortedRoomTypeIds = booking.getItems().stream()
                 .map(BookingItem::getRoomTypeId)
@@ -445,11 +447,15 @@ public class BillingServiceImpl implements BillingService {
     @Override
     @Transactional
     public PaymentResponse processRefund(RefundRequest request) {
-        // BƯỚC 1: Tìm Booking
-        Booking booking = bookingRepository.findByBookingCodeAndDeletedFalse(request.getBookingCode())
+        Booking booking = bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
         // BƯỚC 2: Kiểm tra trạng thái Booking
+        if (booking.getStatus() == BookingStatus.NO_SHOW || (booking.getStatus() == BookingStatus.CONFIRMED
+                && com.hotelhub.booking.domain.CheckInPolicy.expired(booking, java.time.Instant.now()))) {
+            throw new BusinessException(BillingErrorCode.CANNOT_ADD_CHARGE_TO_COMPLETED_BOOKING,
+                    "Không thể hoàn tiền khi khách không nhận phòng đúng hạn.");
+        }
         // Không thể hoàn tiền nếu khách đang ở trong phòng (CHECKED_IN) hoặc đã trả phòng (CHECKED_OUT)
         if (booking.getStatus() == BookingStatus.CHECKED_IN || booking.getStatus() == BookingStatus.CHECKED_OUT) {
             throw new BusinessException(BillingErrorCode.CANNOT_ADD_CHARGE_TO_COMPLETED_BOOKING,
@@ -466,14 +472,20 @@ public class BillingServiceImpl implements BillingService {
                     "Không thể hoàn tiền cho đơn chưa có giao dịch thanh toán nào");
         }
 
-        // Tiền tối đa còn có thể hoàn = Tổng khách nạp - Tổng khách sạn đã hoàn
-        BigDecimal maxRefundable = grossPaid.subtract(totalRefunded);
+        Instant cancellationTime = booking.getCancelledAt() != null ? booking.getCancelledAt() : Instant.now();
+        BigDecimal maxRefundable = CancellationPolicy.refundable(booking, grossPaid.subtract(totalRefunded), cancellationTime);
         if (maxRefundable.compareTo(BigDecimal.ZERO) <= 0)
         {
             throw new BusinessException(BillingErrorCode.PAYMENT_AMOUNT_INVALID,
-                    "Không thể hoàn tiền cho đơn đã được hoàn cọc đầy đủ trước đó");
+                    "Đơn không còn số tiền được hoàn theo chính sách hủy phòng");
         }
 
+        if (paymentRepository.findByBookingIdAndDeletedFalse(booking.getId()).stream()
+                .anyMatch(payment -> payment.getPaymentType() == PaymentType.REFUND
+                        && payment.getPaymentStatus() == PaymentStatus.PENDING)) {
+            throw new BusinessException(BillingErrorCode.PAYMENT_AMOUNT_INVALID,
+                    "Đơn đang có yêu cầu hoàn tiền chờ xử lý.");
+        }
         if (request.getRefundAmount().compareTo(maxRefundable) > 0)
         {
             throw new BusinessException(BillingErrorCode.PAYMENT_AMOUNT_INVALID,
@@ -511,7 +523,7 @@ public class BillingServiceImpl implements BillingService {
         if (booking.getStatus() != BookingStatus.CANCELLED) {
             booking.setStatus(BookingStatus.CANCELLED);
             booking.setCancelReason("Hủy đơn và hoàn cọc: " + request.getReason());
-            booking.setCancelledAt(Instant.now());
+            booking.setCancelledAt(cancellationTime);
             bookingRepository.save(booking);
         }
 

@@ -80,6 +80,7 @@ class WalletServiceImplTest {
 
         RLock mockLock = mock(RLock.class);
         when(mockLock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(true);
+        when(mockLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(true);
         when(mockLock.isHeldByCurrentThread()).thenReturn(true);
         when(redissonClient.getLock(anyString())).thenReturn(mockLock);
 
@@ -247,7 +248,7 @@ class WalletServiceImplTest {
     }
 
     @Test
-    void cancelMyBookingAutoRefunds100PercentBefore24hAnd50PercentWithin24hAndZeroWhenUnpaid() {
+    void cancelMyBookingRefundsEarlyPaymentsAndRetainsOneNightFeeForLateCancellation() {
         BookingRepository bookingRepo = mock(BookingRepository.class);
         GuestRepository guestRepo = mock(GuestRepository.class);
         PaymentRepository payRepo = mock(PaymentRepository.class);
@@ -271,7 +272,8 @@ class WalletServiceImplTest {
                 mock(RedissonClient.class),
                 mock(KafkaTemplate.class),
                 mock(HousekeepingService.class),
-                mock(TransactionTemplate.class)
+                mock(TransactionTemplate.class),
+                null
         );
 
         Guest guest = Guest.builder().guestId("guest-1").userId("user-1").build();
@@ -304,7 +306,7 @@ class WalletServiceImplTest {
         PaymentSummaryProjection paid300k = mock(PaymentSummaryProjection.class);
         when(paid300k.getGrossPaid()).thenReturn(BigDecimal.valueOf(300_000));
         when(paid300k.getTotalRefunded()).thenReturn(BigDecimal.ZERO);
-        when(bookingRepo.findByIdWithItems("bk-far")).thenReturn(Optional.of(farBooking));
+        when(bookingRepo.findOwnedForUpdate("bk-far", "guest-1")).thenReturn(Optional.of(farBooking));
         when(payRepo.getPaymentSummaryByBookingId("bk-far")).thenReturn(paid300k);
 
         BookingDetailResponse farResp = bookingService.cancelMyBooking("user-1", "bk-far", cancelReq);
@@ -314,17 +316,20 @@ class WalletServiceImplTest {
                 argThat(a -> a.compareTo(BigDecimal.valueOf(300_000)) == 0), anyString()
         );
 
-        // Case 2: Hủy sát giờ (< 24h: check-in hôm nay), đã cọc 300,000 -> hoàn 50% (150,000)
+        // Hủy trước 15 phút, đã cọc 300.000 cho hai đêm, phí 30% của một đêm 500.000.
+        var arrival = java.time.ZonedDateTime.now(com.hotelhub.booking.domain.CheckInPolicy.ZONE).plusMinutes(15);
         Booking nearBooking = Booking.builder()
                 .bookingId("bk-near")
                 .bookingCode("BK-NEAR")
                 .guestId("guest-1")
                 .status(BookingStatus.CONFIRMED)
-                .checkInDate(LocalDate.now())
-                .checkOutDate(LocalDate.now().plusDays(1))
-                .items(List.of())
+                .checkInDate(arrival.toLocalDate())
+                .expectedCheckInTime(arrival.toLocalTime())
+                .checkOutDate(arrival.toLocalDate().plusDays(2))
+                .items(List.of(com.hotelhub.booking.domain.BookingItem.builder()
+                        .nightlyRate(BigDecimal.valueOf(500_000)).build()))
                 .build();
-        when(bookingRepo.findByIdWithItems("bk-near")).thenReturn(Optional.of(nearBooking));
+        when(bookingRepo.findOwnedForUpdate("bk-near", "guest-1")).thenReturn(Optional.of(nearBooking));
         when(payRepo.getPaymentSummaryByBookingId("bk-near")).thenReturn(paid300k);
 
         BookingDetailResponse nearResp = bookingService.cancelMyBooking("user-1", "bk-near", cancelReq);
@@ -347,7 +352,7 @@ class WalletServiceImplTest {
         PaymentSummaryProjection paidZero = mock(PaymentSummaryProjection.class);
         when(paidZero.getGrossPaid()).thenReturn(BigDecimal.ZERO);
         when(paidZero.getTotalRefunded()).thenReturn(BigDecimal.ZERO);
-        when(bookingRepo.findByIdWithItems("bk-unpaid")).thenReturn(Optional.of(unpaidBooking));
+        when(bookingRepo.findOwnedForUpdate("bk-unpaid", "guest-1")).thenReturn(Optional.of(unpaidBooking));
         when(payRepo.getPaymentSummaryByBookingId("bk-unpaid")).thenReturn(paidZero);
 
         BookingDetailResponse unpaidResp = bookingService.cancelMyBooking("user-1", "bk-unpaid", cancelReq);

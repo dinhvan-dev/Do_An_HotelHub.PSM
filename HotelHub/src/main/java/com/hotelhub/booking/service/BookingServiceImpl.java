@@ -1,6 +1,7 @@
 package com.hotelhub.booking.service;
 
-import com.hotelhub.billing.constant.BillingConstants;
+import com.hotelhub.assistant.exception.AssistantErrorCode;
+import com.hotelhub.assistant.repository.AssistantBookingDraftRepository;
 import com.hotelhub.billing.dto.request.PaymentCreateRequest;
 import com.hotelhub.billing.enums.PaymentMethod;
 import com.hotelhub.billing.enums.PaymentType;
@@ -50,7 +51,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,16 +59,15 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -94,6 +93,9 @@ public class BookingServiceImpl implements BookingService {
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final HousekeepingService housekeepingService;
     private final TransactionTemplate transactionTemplate;
+    private final AssistantBookingDraftRepository assistantDrafts;
+
+    private record DraftConfirmation(String ownerId, String id, BigDecimal expectedTotal) {}
 
     private static final List<BookingStatus> HOLD_STATUSES = List.of(
             BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN
@@ -108,7 +110,7 @@ public class BookingServiceImpl implements BookingService {
     public BookingDetailResponse createBooking(BookingCreateRequest request) {
         log.info("[BookingService] Bắt đầu quy trình tạo đơn đặt phòng cho khách ID: {}", request.getGuestId());
         return executeLockedCreateBooking(
-                request.getGuestId(),
+                () -> requireBookingGuest(request.getGuestId()),
                 request.getCheckInDate(),
                 request.getCheckOutDate(),
                 request.getExpectedCheckInTime(),
@@ -123,7 +125,8 @@ public class BookingServiceImpl implements BookingService {
                 request.getViewPreference(),
                 request.isPreferAdjacentRooms(),
                 request.isPreferQuietRoom(),
-                request.getSpecialRequests()
+                request.getSpecialRequests(),
+                null
         );
     }
 
@@ -131,8 +134,20 @@ public class BookingServiceImpl implements BookingService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BookingDetailResponse createGuestBooking(String userId, GuestBookingCreateRequest request) {
         log.info("[BookingService] Khách hàng userId={} tạo đơn đặt phòng trực tuyến", userId);
+        Guest guest = resolveBookingGuest(userId, request);
+        return createGuestBooking(request, () -> requireBookingGuest(guest.getId()), null);
+    }
 
-        Guest guest = guestService.resolveOrCreateGuestForUser(
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public BookingDetailResponse confirmGuestBooking(String userId, GuestBookingCreateRequest request,
+                                                     String draftId, BigDecimal expectedTotal) {
+        return createGuestBooking(request, () -> resolveBookingGuest(userId, request),
+                new DraftConfirmation(userId, draftId, expectedTotal));
+    }
+
+    private Guest resolveBookingGuest(String userId, GuestBookingCreateRequest request) {
+        return guestService.resolveOrCreateGuestForUser(
                 userId,
                 request.getFullName(),
                 request.getPhoneNumber(),
@@ -140,13 +155,21 @@ public class BookingServiceImpl implements BookingService {
                 request.getIdType(),
                 request.getIdNumber()
         );
+    }
 
+    private Guest requireBookingGuest(String guestId) {
+        return guestRepository.findByIdAndDeletedFalse(guestId)
+                .orElseThrow(() -> new BusinessException(GuestErrorCode.GUEST_NOT_FOUND));
+    }
+
+    private BookingDetailResponse createGuestBooking(GuestBookingCreateRequest request, Supplier<Guest> guest,
+                                                     DraftConfirmation draft) {
         PaymentMethod resolvedMethod = request.getPaymentMethod() != null
                 ? request.getPaymentMethod()
                 : (request.isPayDepositOnline() ? PaymentMethod.VN_PAY : PaymentMethod.CASH);
 
         return executeLockedCreateBooking(
-                guest.getId(),
+                guest,
                 request.getCheckInDate(),
                 request.getCheckOutDate(),
                 request.getExpectedCheckInTime(),
@@ -161,12 +184,13 @@ public class BookingServiceImpl implements BookingService {
                 request.getViewPreference(),
                 request.isPreferAdjacentRooms(),
                 request.isPreferQuietRoom(),
-                request.getSpecialRequests()
+                request.getSpecialRequests(),
+                draft
         );
     }
 
     private BookingDetailResponse executeLockedCreateBooking(
-            String guestId,
+            Supplier<Guest> guestSupplier,
             LocalDate checkInDate,
             LocalDate checkOutDate,
             LocalTime expectedCheckInTime,
@@ -181,7 +205,8 @@ public class BookingServiceImpl implements BookingService {
             RoomViewType viewPreference,
             boolean preferAdjacentRooms,
             boolean preferQuietRoom,
-            String specialRequests
+            String specialRequests,
+            DraftConfirmation confirmation
     ) {
         Set<String> lockKeys = new TreeSet<>();
         for (BookingItemRequest itemReq : requestedItems) {
@@ -213,8 +238,18 @@ public class BookingServiceImpl implements BookingService {
             record CreatedBookingOutput(BookingDetailResponse response, BookingCreatedEvent event) {}
 
             CreatedBookingOutput output = transactionTemplate.execute(status -> {
-                Guest guest = guestRepository.findByIdAndDeletedFalse(guestId)
-                        .orElseThrow(() -> new BusinessException(GuestErrorCode.GUEST_NOT_FOUND));
+                var draft = confirmation == null ? null
+                        : assistantDrafts.findOneByIdAndOwnerId(confirmation.id(), confirmation.ownerId())
+                                .orElseThrow(() -> new BusinessException(AssistantErrorCode.DRAFT_NOT_FOUND));
+                if (draft != null) {
+                    draft.requireMatchingStay(checkInDate, checkOutDate, requestedItems);
+                    if (draft.getBookingId() != null) {
+                        return new CreatedBookingOutput(getMyBookingById(confirmation.ownerId(), draft.getBookingId()), null);
+                    }
+                    draft.requireOpen();
+                }
+
+                Guest guest = guestSupplier.get();
 
                 if (guest.getStatus() == GuestStatus.BLACKLISTED) {
                     throw new BusinessException(GuestErrorCode.GUEST_IS_BLACKLISTED);
@@ -232,23 +267,26 @@ public class BookingServiceImpl implements BookingService {
                     }
                 }
 
+                CheckInPolicy.requireOpen(checkInDate, expectedCheckInTime);
                 long nights = ChronoUnit.DAYS.between(checkInDate, checkOutDate);
                 if (nights <= 0) {
                     throw new BusinessException(BookingErrorCode.INVALID_BOOKING_DATES);
                 }
 
                 // Tổng hợp số lượng phòng yêu cầu theo từng loại phòng (hỗ trợ quantity >= 1)
-                Map<String, Long> roomTypeCounts = new HashMap<>();
+                Map<String, Long> roomTypeCounts = new TreeMap<>();
                 for (BookingItemRequest itemReq : requestedItems) {
                     int qty = (itemReq.getQuantity() != null && itemReq.getQuantity() > 0) ? itemReq.getQuantity() : 1;
                     roomTypeCounts.merge(itemReq.getRoomTypeId(), (long) qty, Long::sum);
                 }
 
-                // Kiểm tra tồn kho khả dụng (loại trừ phòng đang MAINTENANCE)
+                // Pin prices and serialize stock checks across booking transactions in a stable order.
+                Map<String, RoomType> lockedTypes = new HashMap<>();
                 for (Map.Entry<String, Long> entry : roomTypeCounts.entrySet()) {
                     String roomTypeId = entry.getKey();
                     long requiredCount = entry.getValue();
 
+                    roomTypeRepository.findForBookingById(roomTypeId).ifPresent(type -> lockedTypes.put(roomTypeId, type));
                     long totalPhysical = roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse(
                             roomTypeId, RoomStatus.MAINTENANCE);
                     long currentlyBooked = bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(
@@ -278,7 +316,7 @@ public class BookingServiceImpl implements BookingService {
                 Set<String> selectedRoomIdsInRequest = new HashSet<>();
 
                 for (BookingItemRequest itemReq : requestedItems) {
-                    RoomType roomType = roomTypeRepository.findByIdAndDeletedFalse(itemReq.getRoomTypeId())
+                    RoomType roomType = Optional.ofNullable(lockedTypes.get(itemReq.getRoomTypeId()))
                             .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));
 
                     if (!roomType.isActive()
@@ -292,9 +330,8 @@ public class BookingServiceImpl implements BookingService {
 
                     int adults = itemReq.getAdults() != null ? itemReq.getAdults() : 1;
                     int children = itemReq.getChildren() != null ? itemReq.getChildren() : 0;
-                    int maxTotalGuests = roomType.getMaxOccupancy()
-                            + (roomType.getExtraAdultsAllowed() != null ? roomType.getExtraAdultsAllowed() : 0)
-                            + (roomType.getExtraChildrenAllowed() != null ? roomType.getExtraChildrenAllowed() : 0);
+                    int maxTotalGuests = RoomType.totalGuestCapacity(roomType.getMaxOccupancy(),
+                            roomType.getExtraAdultsAllowed(), roomType.getExtraChildrenAllowed());
                     if (adults + children > maxTotalGuests) {
                         throw new BusinessException(BookingErrorCode.EXCEEDS_MAX_CAPACITY);
                     }
@@ -343,7 +380,7 @@ public class BookingServiceImpl implements BookingService {
                     }
 
                     BigDecimal nightlyRate = roomType.getBasePrice();
-                    BigDecimal subtotal = nightlyRate.multiply(BigDecimal.valueOf(nights));
+                    BigDecimal subtotal = BookingPricing.roomSubtotal(nightlyRate, nights);
 
                     for (int i = 0; i < qty; i++) {
                         totalAmount = totalAmount.add(subtotal);
@@ -360,6 +397,9 @@ public class BookingServiceImpl implements BookingService {
                     }
                 }
 
+                if (draft != null && totalAmount.compareTo(confirmation.expectedTotal()) != 0) {
+                    throw new BusinessException(AssistantErrorCode.DRAFT_PRICE_CHANGED);
+                }
                 booking.setTotalAmount(totalAmount);
 
                 // Xác định trạng thái ban đầu & số tiền cọc:
@@ -375,17 +415,13 @@ public class BookingServiceImpl implements BookingService {
 
                 if (isGuestSelfService) {
                     if (paymentMethod == PaymentMethod.WALLET) {
-                        BigDecimal computedDeposit = totalAmount
-                                .multiply(BillingConstants.DEFAULT_DEPOSIT_RATE)
-                                .setScale(0, RoundingMode.HALF_UP);
+                        BigDecimal computedDeposit = BookingPricing.standardDeposit(totalAmount);
                         booking.setDepositAmount(computedDeposit);
                         booking.setStatus(BookingStatus.CONFIRMED);
                         walletDebitAmount = payFullAmount ? totalAmount : computedDeposit;
                         walletPaymentType = payFullAmount ? PaymentType.FULL_PAYMENT : PaymentType.DEPOSIT;
                     } else if (paymentMethod == PaymentMethod.VN_PAY) {
-                        BigDecimal computedDeposit = totalAmount
-                                .multiply(BillingConstants.DEFAULT_DEPOSIT_RATE)
-                                .setScale(0, RoundingMode.HALF_UP);
+                        BigDecimal computedDeposit = BookingPricing.standardDeposit(totalAmount);
                         booking.setDepositAmount(computedDeposit);
                         booking.setStatus(BookingStatus.PENDING);
                     } else {
@@ -403,6 +439,7 @@ public class BookingServiceImpl implements BookingService {
                 }
 
                 Booking savedBooking = bookingRepository.save(booking);
+                if (draft != null) draft.confirm(savedBooking.getId());
 
                 // Nếu thanh toán bằng Ví HotelHub: trừ ví TRƯỚC khi khởi tạo billing để không sinh phiếu thu tiền mặt trùng
                 if (walletDebitAmount.compareTo(BigDecimal.ZERO) > 0) {
@@ -460,13 +497,48 @@ public class BookingServiceImpl implements BookingService {
             }
         }
 
-        sendKafkaEvent(BookingKafkaConfig.TOPIC_BOOKING_EVENTS, createdEvent.getBookingId(), createdEvent);
+        if (createdEvent != null) {
+            sendKafkaEvent(BookingKafkaConfig.TOPIC_BOOKING_EVENTS, createdEvent.getBookingId(), createdEvent);
+        }
         return detailResponse;
     }
 
     // =========================================================================
     // 2. SELF-SERVICE QUẢN LÝ ĐƠN CỦA CHÍNH KHÁCH HÀNG (ROLE_GUEST)
     // =========================================================================
+
+    @Override
+    public List<BookingNotice> getCheckInNotices(String userId) {
+        Guest guest = guestRepository.findByUserIdAndDeletedFalse(userId).orElse(null);
+        if (guest == null) return List.of();
+        Instant now = Instant.now();
+        Instant since = now.minus(7, ChronoUnit.DAYS);
+        List<Booking> bookings = bookingRepository.findGuestNotices(guest.getId(),
+                now.atZone(CheckInPolicy.ZONE).toLocalDate().plusDays(1), since);
+        Set<String> ids = bookings.stream().flatMap(b -> b.getItems().stream())
+                .filter(item -> !item.isDeleted()).map(BookingItem::getRoomId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<String, String> rooms = ids.isEmpty() ? Map.of() : roomRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Room::getId, Room::getRoomNumber));
+        List<BookingNotice> notices = new ArrayList<>();
+        for (Booking booking : bookings) {
+            String message = switch (booking.getStatus()) {
+                case CANCELLED -> "Đơn đặt phòng đã bị hủy. Xem chi tiết và lý do hủy.";
+                case PENDING -> "Đã tạo đơn đặt phòng, đang chờ xác nhận.";
+                case CONFIRMED, NO_SHOW -> CheckInPolicy.notice(booking.getStatus(), booking.getCheckInDate(),
+                        booking.getExpectedCheckInTime(), now, true);
+                default -> null;
+            };
+            if (message == null && booking.getStatus() == BookingStatus.CONFIRMED
+                    && !booking.getCreatedAt().isBefore(since)) message = "Đặt phòng thành công.";
+            if (message == null) continue;
+            String numbers = booking.getItems().stream().filter(item -> !item.isDeleted())
+                    .map(BookingItem::getRoomId).filter(Objects::nonNull).map(rooms::get)
+                    .filter(Objects::nonNull).distinct().sorted().collect(Collectors.joining(", "));
+            notices.add(new BookingNotice(booking.getId(), booking.getBookingCode(), numbers, message));
+        }
+        return notices;
+    }
 
     @Override
     public PageResponse<BookingResponse> getMyBookings(String userId, BookingStatus status, Pageable pageable) {
@@ -487,10 +559,8 @@ public class BookingServiceImpl implements BookingService {
     @Override
     public BookingDetailResponse getMyBookingById(String userId, String bookingId) {
         Guest guest = requireLinkedGuest(userId);
-        Booking booking = findBookingWithItems(bookingId);
-        if (!booking.getGuestId().equals(guest.getId())) {
-            throw new AccessDeniedException("Bạn không có quyền xem đơn đặt phòng này");
-        }
+        Booking booking = bookingRepository.findOwnedWithItems(bookingId, guest.getId())
+                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
         return enrichBookingDetail(booking);
     }
 
@@ -498,20 +568,20 @@ public class BookingServiceImpl implements BookingService {
     @Transactional
     public BookingDetailResponse cancelMyBooking(String userId, String bookingId, BookingCancelRequest request) {
         Guest guest = requireLinkedGuest(userId);
-        Booking booking = findBookingWithItems(bookingId);
-        if (!booking.getGuestId().equals(guest.getId())) {
-            throw new AccessDeniedException("Bạn không có quyền hủy đơn đặt phòng này");
-        }
+        Booking booking = bookingRepository.findOwnedForUpdate(bookingId, guest.getId())
+                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
         if (booking.getStatus() != BookingStatus.PENDING && booking.getStatus() != BookingStatus.CONFIRMED) {
             throw new BusinessException(BookingErrorCode.BOOKING_CANNOT_BE_CANCELLED);
         }
 
         stateValidator.validateTransition(booking.getStatus(), BookingStatus.CANCELLED);
-        BigDecimal refundedToWallet = autoRefundPaidDepositToWallet(booking, request.getReason());
+        CheckInPolicy.requireOpen(booking.getCheckInDate(), booking.getExpectedCheckInTime());
+        Instant cancelledAt = Instant.now();
+        BigDecimal refundedToWallet = refundCancellation(booking, request, cancelledAt);
 
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancelReason(request.getReason());
-        booking.setCancelledAt(Instant.now());
+        booking.setCancelledAt(cancelledAt);
 
         Booking updated = bookingRepository.save(booking);
         sendKafkaEvent(
@@ -705,8 +775,10 @@ public class BookingServiceImpl implements BookingService {
             record CheckedInOutput(BookingDetailResponse response, BookingCheckedInEvent event) {}
 
             CheckedInOutput output = transactionTemplate.execute(status -> {
-                Booking booking = findBookingWithItems(bookingId);
+                Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                        .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
                 stateValidator.validateTransition(booking.getStatus(), BookingStatus.CHECKED_IN);
+                CheckInPolicy.requireOpen(booking.getCheckInDate(), booking.getExpectedCheckInTime());
 
                 Map<String, String> assignmentMap = new HashMap<>();
                 Set<String> assignedRooms = new HashSet<>();
@@ -880,13 +952,16 @@ public class BookingServiceImpl implements BookingService {
     public BookingDetailResponse cancelBooking(String bookingId, BookingCancelRequest request) {
         log.info("[BookingService] Hủy đơn đặt phòng ID: {}", bookingId);
 
-        Booking booking = findBookingWithItems(bookingId);
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
         stateValidator.validateTransition(booking.getStatus(), BookingStatus.CANCELLED);
-        BigDecimal refundedToWallet = autoRefundPaidDepositToWallet(booking, request.getReason());
+        CheckInPolicy.requireOpen(booking.getCheckInDate(), booking.getExpectedCheckInTime());
+        Instant cancelledAt = Instant.now();
+        BigDecimal refundedToWallet = refundCancellation(booking, request, cancelledAt);
 
         booking.setStatus(BookingStatus.CANCELLED);
         booking.setCancelReason(request.getReason());
-        booking.setCancelledAt(Instant.now());
+        booking.setCancelledAt(cancelledAt);
 
         Booking updatedBooking = bookingRepository.save(booking);
         sendKafkaEvent(
@@ -905,58 +980,21 @@ public class BookingServiceImpl implements BookingService {
         return detail;
     }
 
-    /**
-     * Chính sách hoàn cọc tự động vào Ví HotelHub khi hủy đơn:
-     * - Chỉ hoàn trên số tiền khách ĐÃ THỰC NỘP (grossPaid - totalRefunded).
-     * - Hủy trước 14:00 ngày nhận phòng >= 24 giờ: hoàn 100% vào Ví HotelHub.
-     * - Hủy sát giờ (< 24 giờ trước 14:00 ngày nhận phòng): hoàn 50% vào Ví HotelHub.
-     */
-    private BigDecimal autoRefundPaidDepositToWallet(Booking booking, String reason) {
-        if (booking == null || booking.getId() == null || booking.getGuestId() == null) {
-            return BigDecimal.ZERO;
-        }
+    private BigDecimal refundCancellation(Booking booking, BookingCancelRequest request, Instant at) {
         PaymentSummaryProjection summary = paymentRepository.getPaymentSummaryByBookingId(booking.getId());
-        if (summary == null) {
-            return BigDecimal.ZERO;
+        BigDecimal paid = summary == null ? BigDecimal.ZERO : summary.getGrossPaid().subtract(summary.getTotalRefunded());
+        BigDecimal refund = CancellationPolicy.refundable(booking, paid, at);
+        if (request.getExpectedRefund() != null && refund.compareTo(request.getExpectedRefund()) != 0) {
+            throw new BusinessException(com.hotelhub.common.exception.CommonErrorCode.INVALID_REQUEST,
+                    "Số tiền hoàn đã thay đổi. Vui lòng kiểm tra lại trước khi xác nhận hủy.");
         }
-        BigDecimal grossPaid = summary.getGrossPaid() != null ? summary.getGrossPaid() : BigDecimal.ZERO;
-        BigDecimal alreadyRefunded = summary.getTotalRefunded() != null ? summary.getTotalRefunded() : BigDecimal.ZERO;
-        BigDecimal maxRefundable = grossPaid.subtract(alreadyRefunded);
-        if (maxRefundable.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO;
+        if (refund.signum() > 0) {
+            String note = refund.compareTo(paid) == 0 ? "Hoàn toàn bộ tiền đã thanh toán"
+                    : "Hoàn phần còn lại sau khi trừ 30% tiền phòng một đêm";
+            walletService.creditRefundForBooking(booking.getGuestId(), booking.getId(), booking.getBookingCode(),
+                    refund, note + " · " + request.getReason());
         }
-
-        ZoneId hotelZone = ZoneId.of("Asia/Ho_Chi_Minh");
-        Instant checkInCutoff = booking.getCheckInDate() != null
-                ? booking.getCheckInDate().atTime(14, 0).atZone(hotelZone).toInstant()
-                : Instant.now().plus(48, ChronoUnit.HOURS);
-        long hoursUntilCheckIn = ChronoUnit.HOURS.between(Instant.now(), checkInCutoff);
-
-        BigDecimal refundAmount;
-        String policyNote;
-        if (hoursUntilCheckIn >= 24) {
-            refundAmount = maxRefundable;
-            policyNote = "Hoàn 100% tiền đã nộp (hủy trước giờ nhận phòng >= 24h)";
-        } else {
-            refundAmount = maxRefundable
-                    .multiply(BigDecimal.valueOf(0.5))
-                    .setScale(0, RoundingMode.HALF_UP);
-            policyNote = "Hoàn 50% tiền đã nộp (hủy sát giờ nhận phòng < 24h)";
-        }
-
-        if (refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO;
-        }
-
-        String fullReason = policyNote + (reason != null && !reason.isBlank() ? " · " + reason : "");
-        walletService.creditRefundForBooking(
-                booking.getGuestId(),
-                booking.getId(),
-                booking.getBookingCode(),
-                refundAmount,
-                fullReason
-        );
-        return refundAmount;
+        return refund;
     }
 
     @Override
@@ -964,10 +1002,17 @@ public class BookingServiceImpl implements BookingService {
     public BookingDetailResponse markNoShow(String bookingId, NoShowRequest request) {
         log.info("[BookingService] Đánh dấu No-Show cho đơn ID: {}", bookingId);
 
-        Booking booking = findBookingWithItems(bookingId);
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
         stateValidator.validateTransition(booking.getStatus(), BookingStatus.NO_SHOW);
 
+        if (!CheckInPolicy.expired(booking, Instant.now())) {
+            throw new BusinessException(com.hotelhub.common.exception.CommonErrorCode.INVALID_REQUEST,
+                    "Chưa hết thời gian giữ phòng cho khách.");
+        }
         booking.setStatus(BookingStatus.NO_SHOW);
+        booking.setCancelledAt(Instant.now());
+        booking.setCancelReason(CheckInPolicy.EXPIRED);
         String note = (request != null && request.getNote() != null)
                 ? request.getNote()
                 : "Khách không đến nhận phòng theo lịch hẹn (No-Show)";
@@ -1145,7 +1190,7 @@ public class BookingServiceImpl implements BookingService {
 
     private Guest requireLinkedGuest(String userId) {
         return guestRepository.findByUserIdAndDeletedFalse(userId)
-                .orElseThrow(() -> new AccessDeniedException("Tài khoản của bạn chưa có hồ sơ đặt phòng"));
+                .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
     }
 
     private Booking findBookingWithItems(String id) {
@@ -1170,6 +1215,10 @@ public class BookingServiceImpl implements BookingService {
 
         BigDecimal paid = paymentRepository.sumNetPaidAmountByBookingId(booking.getId());
         response.setPaidAmount(paid != null ? paid : BigDecimal.ZERO);
+        response.setLateCancellationFee(CancellationPolicy.lateFee(booking.getItems()));
+        if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.NO_SHOW) {
+            response.setTotalRefunded(paymentRepository.sumRefundedAmountByBookingId(booking.getId()));
+        }
 
         if (response.getItems() != null && !response.getItems().isEmpty()) {
             Set<String> rtIds = response.getItems().stream()
@@ -1261,6 +1310,7 @@ public class BookingServiceImpl implements BookingService {
 
             List<BookingItem> bItems = itemsByBooking.getOrDefault(resp.getBookingId(), List.of());
             resp.setTotalRooms(bItems.size());
+            resp.setLateCancellationFee(CancellationPolicy.lateFee(bItems));
 
             Map<String, Long> typeNameCounts = new LinkedHashMap<>();
             List<String> assignedNumbers = new ArrayList<>();

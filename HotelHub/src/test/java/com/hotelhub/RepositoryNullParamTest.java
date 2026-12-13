@@ -62,6 +62,13 @@ class RepositoryNullParamTest {
     }
 
     @Test
+    void noticesOnlyReturnBookingsOfTheRequestedGuest() {
+        var notices = bookingRepository.findGuestNotices("missing-guest", LocalDate.now().plusDays(1),
+                Instant.now().minusSeconds(604800));
+        org.junit.jupiter.api.Assertions.assertTrue(notices.isEmpty());
+    }
+
+    @Test
     void paymentsTableAcceptsWalletAndFullPaymentOnPostgres() {
         Payment walletFull = Payment.builder()
                 .bookingId("bk-check-constraint-test")

@@ -41,6 +41,14 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.deleted = false")
     Optional<Booking> findByIdWithItems(@Param("id") String id);
 
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.guestId = :guestId AND b.deleted = false")
+    Optional<Booking> findOwnedWithItems(@Param("id") String id, @Param("guestId") String guestId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.bookingId = :id AND b.guestId = :guestId AND b.deleted = false")
+    Optional<Booking> findOwnedForUpdate(@Param("id") String id, @Param("guestId") String guestId);
+
     /**
      * Tra cứu theo mã đặt phòng hiển thị (VD: BK-20261010-8921) kèm danh sách items
      */
@@ -58,6 +66,26 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
 
     List<Booking> findByStatusAndDeletedFalseAndCreatedAtBefore(BookingStatus status, java.time.Instant threshold);
 
+    @Query("""
+        select b.bookingId from Booking b where b.deleted = false
+        and b.status = com.hotelhub.booking.domain.BookingStatus.CONFIRMED
+        and b.checkInDate <= :today
+        """)
+    List<String> findArrivalCandidates(@Param("today") LocalDate today);
+
+    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
+    @Query("""
+        select b from Booking b where b.deleted = false and b.guestId = :guestId
+        and ((b.status = com.hotelhub.booking.domain.BookingStatus.CONFIRMED
+                and (b.checkInDate <= :tomorrow or b.createdAt >= :since))
+          or (b.status = com.hotelhub.booking.domain.BookingStatus.PENDING and b.createdAt >= :since)
+          or (b.status in (com.hotelhub.booking.domain.BookingStatus.NO_SHOW,
+                           com.hotelhub.booking.domain.BookingStatus.CANCELLED) and b.cancelledAt >= :since))
+        order by coalesce(b.cancelledAt, b.createdAt) desc, b.bookingId
+        """)
+    List<Booking> findGuestNotices(@Param("guestId") String guestId, @Param("tomorrow") LocalDate tomorrow,
+                                   @Param("since") java.time.Instant since);
+
     long countByDeletedFalse();
 
     long countByStatusAndDeletedFalse(BookingStatus status);
@@ -66,7 +94,7 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     @Query("""
         SELECT b FROM Booking b
         WHERE b.deleted = false
-          AND b.status <> com.hotelhub.booking.domain.BookingStatus.CANCELLED
+          AND b.status NOT IN (com.hotelhub.booking.domain.BookingStatus.CANCELLED, com.hotelhub.booking.domain.BookingStatus.NO_SHOW)
           AND b.checkInDate < :toDate
           AND b.checkOutDate > :fromDate
     """)
@@ -79,7 +107,7 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     @Query("""
         SELECT b FROM Booking b
         WHERE b.deleted = false
-          AND b.status <> com.hotelhub.booking.domain.BookingStatus.CANCELLED
+          AND b.status NOT IN (com.hotelhub.booking.domain.BookingStatus.CANCELLED, com.hotelhub.booking.domain.BookingStatus.NO_SHOW)
     """)
     List<Booking> findAllActiveNonCancelledWithItems();
 

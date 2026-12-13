@@ -36,6 +36,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -333,10 +335,22 @@ public class WalletServiceImpl implements WalletService {
         String userId = guest != null ? guest.getUserId() : null;
         String lockKey = resolveLockKey(userId, guestId);
         RLock lock = redissonClient.getLock(lockKey);
+        boolean releaseInFinally = false;
 
         try {
-            if (!lock.tryLock(5, 10, TimeUnit.SECONDS)) {
+            if (!lock.tryLock(5, TimeUnit.SECONDS)) {
                 throw new BusinessException(BillingErrorCode.WALLET_LOCK_FAILED);
+            }
+            releaseInFinally = true;
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                // Booking may still roll back after this method returns.
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (lock.isHeldByCurrentThread()) lock.unlock();
+                    }
+                });
+                releaseInFinally = false;
             }
 
             GuestWallet wallet = getOrCreateWallet(userId, guestId);
@@ -392,7 +406,7 @@ public class WalletServiceImpl implements WalletService {
             Thread.currentThread().interrupt();
             throw new BusinessException(BillingErrorCode.WALLET_LOCK_FAILED);
         } finally {
-            if (lock.isHeldByCurrentThread()) {
+            if (releaseInFinally && lock.isHeldByCurrentThread()) {
                 lock.unlock();
             }
         }

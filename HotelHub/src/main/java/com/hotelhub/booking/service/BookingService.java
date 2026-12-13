@@ -6,9 +6,11 @@ import com.hotelhub.booking.dto.response.AutoAssignSuggestionResponse;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.booking.dto.response.BookingDetailResponse;
 import com.hotelhub.booking.dto.response.BookingResponse;
+import com.hotelhub.booking.dto.response.BookingNotice;
 import com.hotelhub.booking.dto.response.RoomAvailabilityResponse;
 import org.springframework.data.domain.Pageable;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -24,9 +26,14 @@ public interface BookingService {
      */
     BookingDetailResponse createGuestBooking(String userId, GuestBookingCreateRequest request);
 
+    BookingDetailResponse confirmGuestBooking(String userId, GuestBookingCreateRequest request, String draftId,
+                                              BigDecimal expectedTotal);
+
     /**
      * Danh sách đơn đặt phòng của chính tài khoản đang đăng nhập
      */
+    List<BookingNotice> getCheckInNotices(String userId);
+
     PageResponse<BookingResponse> getMyBookings(String userId, BookingStatus status, Pageable pageable);
 
     /**

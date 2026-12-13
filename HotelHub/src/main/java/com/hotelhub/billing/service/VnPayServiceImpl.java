@@ -88,9 +88,6 @@ public class VnPayServiceImpl {
 
     @Transactional
     public VnPayPaymentUrlResponse createVnPayPaymentUrl(VnPayPaymentUrlRequest request, HttpServletRequest httpRequest) {
-        log.info("[VnPay] Khởi tạo URL thanh toán cho đơn: {}, Hình thức: {}",
-                request.getBookingCode(), request.getPaymentType());
-
         // BƯỚC 0: Kiểm tra cấu hình VNPAY trước khi tạo giao dịch để tránh đẩy URL thiếu TmnCode/HashSecret
         if (vnPayConfig.getTmnCode() == null || vnPayConfig.getTmnCode().isBlank()
                 || vnPayConfig.getHashSecret() == null || vnPayConfig.getHashSecret().isBlank()) {
@@ -110,11 +107,12 @@ public class VnPayServiceImpl {
                 ? bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 : bookingRepository.findByBookingCodeAndDeletedFalse(request.getBookingCode());
         Booking booking = bookingLookup
-                .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND,
-                        "Không tìm thấy đơn đặt phòng: " + request.getBookingCode()));
+                .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
         // BƯỚC 1.5: Kiểm tra quyền sở hữu khi người gọi là tài khoản GUEST (không có quyền nhân viên)
         enforceBookingPaymentAccess(booking);
+        log.info("[VnPay] Khởi tạo URL thanh toán cho đơn: {}, Hình thức: {}",
+                booking.getBookingCode(), request.getPaymentType());
         if (request.isCheckout()) {
             bookingService.getObject().validateCheckoutForSettlement(booking.getId());
         }
@@ -276,7 +274,7 @@ public class VnPayServiceImpl {
     private void enforceBookingPaymentAccess(Booking booking) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
-            return;
+            throw new AccessDeniedException("Bạn không có quyền thanh toán cho đơn đặt phòng này");
         }
         boolean isStaff = authentication.getAuthorities().stream()
                 .anyMatch(a -> {
@@ -293,9 +291,7 @@ public class VnPayServiceImpl {
         if (principal instanceof CustomUserDetails userDetails) {
             Guest ownerGuest = guestRepository.findByUserIdAndDeletedFalse(userDetails.getId()).orElse(null);
             if (ownerGuest == null || !ownerGuest.getId().equals(booking.getGuestId())) {
-                log.warn("[VnPay] Tài khoản {} cố gắng tạo link thanh toán cho đơn không thuộc sở hữu: {}",
-                        userDetails.getUsername(), booking.getBookingCode());
-                throw new AccessDeniedException("Bạn không có quyền thanh toán cho đơn đặt phòng này");
+                throw new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND);
             }
         } else {
             throw new AccessDeniedException("Bạn không có quyền thanh toán cho đơn đặt phòng này");
@@ -343,7 +339,7 @@ public class VnPayServiceImpl {
                 Booking freshBooking = bookingRepository.findByIdWithItems(booking.getId())
                         .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
-                if (freshBooking.getStatus() == BookingStatus.CONFIRMED) {
+                if (freshBooking.getStatus() == BookingStatus.CONFIRMED || freshBooking.getStatus() == BookingStatus.NO_SHOW) {
                     return VnPayConfirmOutcome.ALREADY_CONFIRMED;
                 }
 

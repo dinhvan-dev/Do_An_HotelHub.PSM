@@ -125,7 +125,8 @@ class BookingRoomSelectionTest {
                 redissonClient,
                 mock(KafkaTemplate.class),
                 mock(HousekeepingService.class),
-                transactionTemplate
+                transactionTemplate,
+                null
         );
     }
 
@@ -153,8 +154,8 @@ class BookingRoomSelectionTest {
         main.setName("Tòa chính");
         r102.setResortZone(main);
 
-        LocalDate checkIn = LocalDate.of(2026, 12, 10);
-        LocalDate checkOut = LocalDate.of(2026, 12, 12);
+        LocalDate checkIn = LocalDate.now().plusDays(3);
+        LocalDate checkOut = LocalDate.now().plusDays(5);
 
         when(roomTypeRepository.findAllByActiveTrueAndDeletedFalse()).thenReturn(List.of(rt));
         when(roomRepository.findActiveRoomsByRoomTypeIdsAndStatusNot(List.of("rt-std"), RoomStatus.MAINTENANCE))
@@ -211,7 +212,7 @@ class BookingRoomSelectionTest {
         when(bookingRepository.countByGuestIdAndStatusInAndDeletedFalse(eq("guest-1"), any())).thenReturn(0L);
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(1L);
-        when(roomTypeRepository.findByIdAndDeletedFalse("rt-std")).thenReturn(Optional.of(rt));
+        when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
         when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(false);
 
@@ -248,8 +249,8 @@ class BookingRoomSelectionTest {
         when(paymentRepository.sumNetPaidAmountByBookingId("bk-104")).thenReturn(BigDecimal.ZERO);
 
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
-                .checkInDate(LocalDate.of(2026, 12, 10))
-                .checkOutDate(LocalDate.of(2026, 12, 12))
+                .checkInDate(LocalDate.now().plusDays(3))
+                .checkOutDate(LocalDate.now().plusDays(5))
                 .expectedCheckInTime(LocalTime.of(16, 30))
                 .expectedCheckOutTime(LocalTime.of(10, 15))
                 .fullName("Nguyen Van A")
@@ -295,13 +296,13 @@ class BookingRoomSelectionTest {
         when(bookingRepository.countByGuestIdAndStatusInAndDeletedFalse(eq("guest-1"), any())).thenReturn(0L);
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(1L);
-        when(roomTypeRepository.findByIdAndDeletedFalse("rt-std")).thenReturn(Optional.of(rt));
+        when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
         when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(true);
 
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
-                .checkInDate(LocalDate.of(2026, 12, 10))
-                .checkOutDate(LocalDate.of(2026, 12, 12))
+                .checkInDate(LocalDate.now().plusDays(3))
+                .checkOutDate(LocalDate.now().plusDays(5))
                 .fullName("Nguyen Van A")
                 .phoneNumber("0901234567")
                 .payDepositOnline(false)
@@ -324,13 +325,13 @@ class BookingRoomSelectionTest {
         when(bookingRepository.countByGuestIdAndStatusInAndDeletedFalse(eq("guest-1"), any())).thenReturn(0L);
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(0L);
-        when(roomTypeRepository.findByIdAndDeletedFalse("rt-std")).thenReturn(Optional.of(rt));
+        when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
         when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(false);
 
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
-                .checkInDate(LocalDate.of(2026, 12, 10))
-                .checkOutDate(LocalDate.of(2026, 12, 12))
+                .checkInDate(LocalDate.now().plusDays(3))
+                .checkOutDate(LocalDate.now().plusDays(5))
                 .fullName("Nguyen Van A")
                 .phoneNumber("0901234567")
                 .payDepositOnline(false)
@@ -361,8 +362,8 @@ class BookingRoomSelectionTest {
                 .bookingId("bk-pre")
                 .bookingCode("BK-20261210-0001")
                 .status(BookingStatus.CONFIRMED)
-                .checkInDate(LocalDate.of(2026, 12, 10))
-                .checkOutDate(LocalDate.of(2026, 12, 12))
+                .checkInDate(LocalDate.now().plusDays(3))
+                .checkOutDate(LocalDate.now().plusDays(5))
                 .items(List.of(item))
                 .build();
 
@@ -423,7 +424,7 @@ class BookingRoomSelectionTest {
         when(bookingRepository.countByGuestIdAndStatusInAndDeletedFalse(eq("guest-1"), any())).thenReturn(0L);
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(0L);
-        when(roomTypeRepository.findByIdAndDeletedFalse("rt-std")).thenReturn(Optional.of(rt));
+        when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
         when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(false);
 
@@ -449,8 +450,8 @@ class BookingRoomSelectionTest {
         when(paymentRepository.sumNetPaidAmountByBookingId("bk-wal-1")).thenReturn(BigDecimal.valueOf(1_000_000));
 
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
-                .checkInDate(LocalDate.of(2026, 12, 10))
-                .checkOutDate(LocalDate.of(2026, 12, 12)) // 2 đêm x 500k = 1,000,000
+                .checkInDate(LocalDate.now().plusDays(3))
+                .checkOutDate(LocalDate.now().plusDays(5)) // 2 đêm x 500k = 1,000,000
                 .fullName("Nguyen Van A")
                 .phoneNumber("0901234567")
                 .paymentMethod(PaymentMethod.WALLET)
