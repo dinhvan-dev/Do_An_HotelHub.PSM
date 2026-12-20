@@ -1,5 +1,7 @@
 package com.hotelhub.housekeeping.service;
 
+import com.hotelhub.booking.domain.Booking;
+
 import com.hotelhub.housekeeping.dto.request.AssignTaskRequest;
 import com.hotelhub.housekeeping.dto.request.CompleteTaskRequest;
 import com.hotelhub.housekeeping.dto.request.CreateTaskRequest;
@@ -10,6 +12,7 @@ import com.hotelhub.housekeeping.enums.TaskStatus;
 import com.hotelhub.security.domain.CustomUserDetails;
 
 import java.util.List;
+import java.util.Map;
 
 
 public interface HousekeepingService {
@@ -33,6 +36,7 @@ public interface HousekeepingService {
     List<HousekeepingTaskResponse> getMinibarChecks(String bookingId);
     List<HousekeepingTaskResponse> requestMinibarChecks(String bookingId);
     HousekeepingTaskResponse postMinibarCharges(String taskId);
+    void recordGuestMinibar(Booking booking, List<String> roomIds, Map<String, Map<String, Integer>> minibarByRoom);
     void requireMinibarPosted(String bookingId, List<String> roomIds);
 
     // 5. Xem chi tiết task & Danh sách phòng cần dọn

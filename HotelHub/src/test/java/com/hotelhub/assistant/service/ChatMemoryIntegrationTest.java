@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -47,6 +48,36 @@ class ChatMemoryIntegrationTest {
         for (String owner : owners) {
             memory.list(owner, 0).forEach(conversation -> memory.delete(owner, conversation.getId()));
         }
+    }
+
+    @Test
+    void guidesTheGuestThroughReversedDatesAndCompletesTheSearchWithoutGemini() {
+        String owner = newOwner();
+        var checkIn = ChatMemoryService.today().plusDays(7);
+        var checkOut = checkIn.plusDays(2);
+        var format = DateTimeFormatter.ofPattern("d/M/uuuu");
+        String id = assistant.chat(owner, new ChatRequest(null, "Xin chào!")).getConversationId();
+        var partial = assistant.chat(owner, new ChatRequest(id,
+                "Tôi muốn tìm phòng cho 2 người lớn, không có trẻ em, trả ngày " + format.format(checkOut) + "."));
+        assertThat(partial.getMissingFields()).containsExactly(ChatMissingField.CHECK_IN_DATE);
+        var remembered = memory.context(owner, id).search();
+
+        var error = assistant.chat(owner, new ChatRequest(id, "Nhận ngày %s, trả ngày %s, 2 người lớn, không có trẻ em."
+                .formatted(format.format(checkOut), format.format(checkIn))));
+
+        assertThat(error.getMessage()).contains("Ngày trả phòng phải sau ngày nhận phòng");
+        assertThat(error.getRooms()).isEmpty();
+        assertThat(memory.context(owner, id).search()).isEqualTo(remembered);
+
+        var corrected = assistant.chat(owner, new ChatRequest(id, "Ngày nhận phòng là " + format.format(checkIn) + "."));
+
+        assertThat(corrected.getConversationId()).isEqualTo(id);
+        assertThat(corrected.getMissingFields()).isEmpty();
+        assertThat(corrected.getMessage()).containsAnyOf("lựa chọn phù hợp", "Chưa tìm thấy loại phòng phù hợp");
+        assertThat(memory.context(owner, id).search()).isEqualTo(
+                new RoomSearchMemory(checkIn, checkOut, 2, 0, null, null, null, null));
+        assertThat(memory.history(owner, id, 0)).hasSize(8);
+        verifyNoInteractions(ai);
     }
 
     @Test

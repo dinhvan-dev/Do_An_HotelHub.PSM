@@ -8,8 +8,10 @@ import com.hotelhub.assistant.domain.RoomSearchMemory;
 import com.hotelhub.assistant.dto.response.AiStructuredResponse;
 import com.hotelhub.assistant.dto.response.ChatResponse;
 import com.hotelhub.assistant.dto.response.RoomSearchUpdate;
+import com.hotelhub.assistant.exception.AssistantErrorCode;
 import com.hotelhub.assistant.tool.RoomDetailTool;
 import com.hotelhub.assistant.tool.ToolExecutor;
+import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.property.dto.response.RoomCategoryResponse;
 import com.hotelhub.property.dto.response.RoomTypeResponse;
 import org.springframework.stereotype.Service;
@@ -40,7 +42,18 @@ public class AssistantOrchestrator {
     public ChatResponse run(String owner, String conversationId, String message) {
         var context = memory.context(owner, conversationId);
         var session = tools.newSession();
-        var model = AssistantShortcuts.resolve(message, context.search(), session).or(() -> {
+        Optional<AiStructuredResponse> shortcut;
+        try {
+            shortcut = AssistantShortcuts.resolve(message, context.search(), session);
+        } catch (BusinessException error) {
+            if (error.getErrorCode() != AssistantErrorCode.INVALID_SEARCH) {
+                throw error;
+            }
+            var clarification = new ChatResponse(conversationId, error.getMessage(), ChatIntent.SEARCH_ROOM,
+                    List.of(), List.of(), List.of(), List.of());
+            return saveResponse(owner, conversationId, message, context, context.search(), clarification);
+        }
+        var model = shortcut.or(() -> {
             String systemPrompt = prompts.currentSystemPrompt() + memory.describe(context.search());
             return validator.validate(ai.chat(systemPrompt, context.history(), AssistantTextPrivacy.redact(message), session));
         });
@@ -69,7 +82,11 @@ public class AssistantOrchestrator {
                 model = Optional.of(new AiStructuredResponse(ChatIntent.SEARCH_ROOM, missing, update));
             }
         }
-        var response = assembler.assemble(conversationId, model, session);
+        return saveResponse(owner, conversationId, message, context, state, assembler.assemble(conversationId, model, session));
+    }
+
+    private ChatResponse saveResponse(String owner, String conversationId, String message, ChatMemoryService.Context context,
+                                      RoomSearchMemory state, ChatResponse response) {
         response.setConversationId(memory.saveTurn(owner, conversationId, context.latestMessageId(), message,
                 response.getMessage(), state));
         return response;

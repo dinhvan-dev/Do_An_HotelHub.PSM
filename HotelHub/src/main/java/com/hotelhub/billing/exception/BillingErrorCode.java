@@ -25,7 +25,8 @@ public enum BillingErrorCode implements ErrorCode {
     INSUFFICIENT_WALLET_BALANCE(5013, "Số dư Ví HotelHub không đủ để thực hiện giao dịch này", HttpStatus.BAD_REQUEST),
     WALLET_LOCK_FAILED(5014, "Ví HotelHub đang xử lý một giao dịch khác, vui lòng thử lại sau giây lát", HttpStatus.CONFLICT),
     WALLET_TOPUP_NOT_FOUND(5015, "Không tìm thấy giao dịch nạp ví tương ứng", HttpStatus.NOT_FOUND),
-    SETTLEMENT_PENDING(5016, "Đang chờ kết quả tất toán VNPAY. Vui lòng đợi xác nhận hoặc phiên hết hạn trước khi thu tiếp", HttpStatus.CONFLICT);
+    SETTLEMENT_PENDING(5016, "Đang chờ kết quả tất toán VNPAY. Vui lòng đợi xác nhận hoặc phiên hết hạn trước khi thu tiếp", HttpStatus.CONFLICT),
+    CHECKOUT_REQUIRED(5017, "Chỉ được tất toán khi làm thủ tục trả phòng cho khách đã nhận phòng.", HttpStatus.CONFLICT);
 
     private final int code;
     private final String message;

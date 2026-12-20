@@ -39,7 +39,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_hk_active_minibar_booking_room
 ALTER TABLE payments
     DROP CONSTRAINT IF EXISTS payments_payment_method_check,
     ADD CONSTRAINT payments_payment_method_check
-        CHECK (payment_method IN ('VN_PAY', 'CASH', 'WALLET')),
+        CHECK (payment_method IN ('VN_PAY', 'CASH', 'WALLET', 'BANK_TRANSFER')),
     DROP CONSTRAINT IF EXISTS payments_payment_type_check,
     ADD CONSTRAINT payments_payment_type_check
         CHECK (payment_type IN ('DEPOSIT', 'FULL_PAYMENT', 'SETTLEMENT', 'REFUND', 'ADDITIONAL'));

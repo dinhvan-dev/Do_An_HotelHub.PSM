@@ -18,6 +18,7 @@ import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.CancellationPolicy;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
+import com.hotelhub.booking.dto.request.CheckOutRequest;
 import com.hotelhub.booking.exception.BookingErrorCode;
 import com.hotelhub.booking.repository.BookingItemRepository;
 import com.hotelhub.booking.repository.BookingRepository;
@@ -131,10 +132,29 @@ public class BillingServiceImpl implements BillingService {
         Booking booking = bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
-        if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.NO_SHOW) {
-            throw new BusinessException(BillingErrorCode.CANNOT_ADD_CHARGE_TO_COMPLETED_BOOKING);
+        PaymentType type = request.getPaymentType();
+        if (type == PaymentType.SETTLEMENT || booking.getStatus() != BookingStatus.PENDING) {
+            throw new BusinessException(BillingErrorCode.CHECKOUT_REQUIRED);
         }
+        if (type != PaymentType.DEPOSIT && type != PaymentType.FULL_PAYMENT) {
+            throw new BusinessException(BillingErrorCode.INVALID_PAYMENT_METHOD,
+                    "Chỉ được ghi nhận tiền cọc hoặc thanh toán trước cho đơn chờ xác nhận.");
+        }
+        rejectTransferOutsideCheckout(request.getPaymentMethod());
+        return recordPayment(booking, request);
+    }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void settleAtCheckout(Booking booking, CheckOutRequest.Settlement settlement, String note) {
+        if (booking.getStatus() != BookingStatus.CHECKED_IN) {
+            throw new BusinessException(BillingErrorCode.CHECKOUT_REQUIRED);
+        }
+        recordPayment(booking, new PaymentCreateRequest(booking.getBookingCode(), settlement.method(),
+                settlement.amount(), PaymentType.SETTLEMENT, note));
+    }
+
+    private PaymentResponse recordPayment(Booking booking, PaymentCreateRequest request) {
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException(BillingErrorCode.PAYMENT_AMOUNT_INVALID);
         }
@@ -164,7 +184,10 @@ public class BillingServiceImpl implements BillingService {
                             request.getAmount(), balance));
         }
 
-        PaymentType type = request.getPaymentType() != null ? request.getPaymentType() : PaymentType.SETTLEMENT;
+        PaymentType type = request.getPaymentType();
+        if (type == PaymentType.SETTLEMENT && request.getAmount().compareTo(balance) != 0) {
+            throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
+        }
         if (type == PaymentType.SETTLEMENT && paymentRepository.existsPendingVnPaySettlement(
                 booking.getId(), Instant.now().minusSeconds(BillingConstants.PAYMENT_TIMEOUT_MINUTES * 60L))) {
             throw new BusinessException(BillingErrorCode.SETTLEMENT_PENDING);
@@ -227,7 +250,8 @@ public class BillingServiceImpl implements BillingService {
 
         // 3. Tính số dư nợ còn lại và kiểm tra tất toán
         BigDecimal balance = totalCharges.subtract(netPaid);
-        boolean settled = totalCharges.compareTo(BigDecimal.ZERO) > 0 && balance.compareTo(BigDecimal.ZERO) <= 0;
+        boolean settled = booking.getStatus() == BookingStatus.CHECKED_OUT
+                && totalCharges.signum() > 0 && balance.signum() <= 0;
 
         List<ChargeResponse> chargeResponses = charges.stream()
                 .map(billingMapper::toChargeResponse)
@@ -290,7 +314,11 @@ public class BillingServiceImpl implements BillingService {
         }
 
         // BƯỚC 6: Đóng gói và trả về BillSummaryResponse đầy đủ
+        Instant pendingSince = Instant.now().minusSeconds(BillingConstants.PAYMENT_TIMEOUT_MINUTES * 60L);
         return BillSummaryResponse.builder()
+                .pendingVnPaySettlement(payments.stream().anyMatch(p ->
+                        p.getPaymentMethod() == PaymentMethod.VN_PAY && p.getPaymentType() == PaymentType.SETTLEMENT
+                                && p.getPaymentStatus() == PaymentStatus.PENDING && !p.getCreatedAt().isBefore(pendingSince)))
                 .bookingCode(booking.getBookingCode())
                 .bookingStatus(booking.getStatus())
                 .guestName(guestName)
@@ -312,7 +340,7 @@ public class BillingServiceImpl implements BillingService {
     }
 
     @Override
-    public boolean isBookingSettled(String bookingId) {
+    public boolean isBookingPaidInFull(String bookingId) {
         Booking booking = bookingRepository.findByIdAndDeletedFalse(bookingId)
                 .orElse(null);
         if (booking == null) {
@@ -324,13 +352,14 @@ public class BillingServiceImpl implements BillingService {
         BigDecimal totalCharges = bookingChargeRepository.sumAmountByBookingId(bookingId);
         BigDecimal netPaid = paymentRepository.sumNetPaidAmountByBookingId(bookingId);
 
-        // Hóa đơn được coi là đã tất toán khi tổng tiền phát sinh > 0 và số tiền đã thanh toán >= tổng tiền
+        // Khách có thể đã trả trước toàn bộ tiền phòng.
         return totalCharges.compareTo(BigDecimal.ZERO) > 0 && netPaid.compareTo(totalCharges) >= 0;
     }
 
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PaymentResponse payDeposit(DepositPaymentRequest request) {
+        rejectTransferOutsideCheckout(request.getPaymentMethod());
         log.info("[BillingService] Nhận yêu cầu thanh toán cọc cho đơn: {}", request.getBookingCode());
 
         if (request.getPaymentMethod() == PaymentMethod.VN_PAY)
@@ -447,6 +476,7 @@ public class BillingServiceImpl implements BillingService {
     @Override
     @Transactional
     public PaymentResponse processRefund(RefundRequest request) {
+        rejectTransferOutsideCheckout(request.getPaymentMethod());
         Booking booking = bookingRepository.findByBookingCodeForUpdate(request.getBookingCode())
                 .orElseThrow(() -> new BusinessException(BillingErrorCode.BOOKING_NOT_FOUND));
 
@@ -563,6 +593,7 @@ public class BillingServiceImpl implements BillingService {
         }
         List<Payment> payments = paymentRepository.findShiftPayments(fromTime, toTime, staffUsername);
         BigDecimal totalCash = BigDecimal.ZERO;
+        BigDecimal totalBankTransfer = BigDecimal.ZERO;
         BigDecimal totalVnPay = BigDecimal.ZERO;
         BigDecimal totalWallet = BigDecimal.ZERO;
         BigDecimal totalRefundCash = BigDecimal.ZERO;
@@ -576,6 +607,8 @@ public class BillingServiceImpl implements BillingService {
             } else {
                 if (p.getPaymentMethod() == PaymentMethod.CASH) {
                     totalCash = totalCash.add(p.getAmount());
+                } else if (p.getPaymentMethod() == PaymentMethod.BANK_TRANSFER) {
+                    totalBankTransfer = totalBankTransfer.add(p.getAmount());
                 } else if (p.getPaymentMethod() == PaymentMethod.VN_PAY) {
                     totalVnPay = totalVnPay.add(p.getAmount());
                 } else if (p.getPaymentMethod() == PaymentMethod.WALLET) {
@@ -592,6 +625,7 @@ public class BillingServiceImpl implements BillingService {
                 .fromTime(fromTime)
                 .toTime(toTime)
                 .totalCashCollected(totalCash)
+                .totalBankTransferCollected(totalBankTransfer)
                 .totalVnPayCollected(totalVnPay)
                 .totalWalletCollected(totalWallet)
                 .totalRefunded(totalRefund)
@@ -622,4 +656,10 @@ public class BillingServiceImpl implements BillingService {
         }
     }
 
+    private static void rejectTransferOutsideCheckout(PaymentMethod method) {
+        if (method == PaymentMethod.BANK_TRANSFER) {
+            throw new BusinessException(com.hotelhub.common.exception.CommonErrorCode.INVALID_REQUEST,
+                    "Chuyển khoản tại quầy chỉ áp dụng khi trả phòng.");
+        }
+    }
 }

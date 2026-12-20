@@ -18,7 +18,8 @@ public enum HousekeepingErrorCode implements ErrorCode {
     ROOM_NOT_DIRTY(6009, "Phòng hiện tại đang sạch, không cần tạo dọn phòng trả", HttpStatus.BAD_REQUEST),
     ROOM_NOT_FOUND(6010, "Không tìm thấy phòng được chỉ định", HttpStatus.NOT_FOUND),
     TASK_ASSIGNED_TO_OTHER(6011, "Công việc đã được giao cho nhân viên khác", HttpStatus.FORBIDDEN),
-    MINIBAR_CHECK_REQUIRED(6012, "Cần xác nhận kết quả minibar của tất cả phòng trước khi trả phòng", HttpStatus.CONFLICT),
+    MINIBAR_CHECK_REQUIRED(6012, "Vui lòng ghi nhận minibar theo khai báo của khách trước khi trả phòng.", HttpStatus.CONFLICT),
+    MINIBAR_CHANGED(6016, "Minibar đã được ghi vào hóa đơn. Vui lòng tải lại bảng kê trước khi thu tiền.", HttpStatus.CONFLICT),
     INVALID_MINIBAR_ITEMS(6013, "Kết quả kiểm minibar không hợp lệ", HttpStatus.BAD_REQUEST),
     INVALID_MINIBAR_BOOKING(6014, "Chỉ kiểm minibar cho đơn đang lưu trú có phòng được gán", HttpStatus.CONFLICT),
     INSPECTION_RESULT_REQUIRED(6015, "Cần xác nhận kết quả kiểm tra vệ sinh phòng", HttpStatus.BAD_REQUEST)

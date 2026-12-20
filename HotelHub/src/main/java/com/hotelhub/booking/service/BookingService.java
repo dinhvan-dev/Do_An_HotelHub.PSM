@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 public interface BookingService {
 
@@ -61,7 +62,7 @@ public interface BookingService {
      */
     BookingDetailResponse checkOut(String bookingId, CheckOutRequest request);
 
-    void validateCheckoutForSettlement(String bookingId);
+    void prepareCheckoutForSettlement(String bookingId, Map<String, Map<String, Integer>> minibarByRoom);
 
     /**
      * Hủy đơn đặt phòng (kèm lý do hủy)

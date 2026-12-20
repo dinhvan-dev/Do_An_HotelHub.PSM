@@ -8,6 +8,7 @@ import com.hotelhub.billing.enums.ChargeType;
 import com.hotelhub.billing.enums.PaymentMethod;
 import com.hotelhub.billing.enums.PaymentStatus;
 import com.hotelhub.billing.enums.PaymentType;
+import com.hotelhub.billing.service.BillingService;
 import com.hotelhub.billing.repository.BookingChargeRepository;
 import com.hotelhub.billing.repository.PaymentRepository;
 import com.hotelhub.billing.service.VnPayServiceImpl;
@@ -15,6 +16,10 @@ import com.hotelhub.billing.util.VnPayUtil;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
+import com.hotelhub.booking.scheduler.BookingExpirationWorker;
+import com.hotelhub.notification.consumer.NotificationKafkaConsumer;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.hotelhub.guest.domain.Guest;
 import com.hotelhub.guest.domain.IdType;
 import com.hotelhub.housekeeping.domain.HousekeepingTask;
@@ -32,6 +37,8 @@ import com.hotelhub.security.domain.User;
 import com.hotelhub.security.jwt.JwtTokenProvider;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -69,6 +76,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 class HousekeepingCheckoutTest {
+    @MockitoBean BookingExpirationWorker expirationWorker;
+    @MockitoBean NotificationKafkaConsumer notificationConsumer;
+    @MockitoBean KafkaTemplate<String, Object> kafka;
     private static final String HOUSEKEEPING = "/api/v1/housekeeping";
     private static final BigDecimal ROOM_TOTAL = BigDecimal.valueOf(200_000);
 
@@ -78,11 +88,105 @@ class HousekeepingCheckoutTest {
     @Autowired HousekeepingTaskRepository tasks;
     @Autowired BookingChargeRepository charges;
     @Autowired PaymentRepository payments;
+    @Autowired BillingService billing;
     @Autowired VnPayServiceImpl vnPay;
     @Autowired ObjectMapper json;
 
+    @ParameterizedTest
+    @EnumSource(BookingStatus.class)
+    void cannotSettleOutsideCheckout(BookingStatus status) throws Exception {
+        Booking booking = booking(room(RoomStatus.OCCUPIED));
+        booking.setStatus(status);
+        String reception = bearer(Role.RECEPTIONIST);
+        for (String method : List.of("CASH", "WALLET")) {
+            String payment = json.writeValueAsString(Map.of("bookingCode", booking.getBookingCode(),
+                    "paymentMethod", method, "paymentType", "SETTLEMENT", "amount", ROOM_TOTAL));
+            mvc.perform(post("/api/v1/billing/payments").header(AUTHORIZATION, reception)
+                            .contentType(APPLICATION_JSON).content(payment))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(5017));
+        }
+        String gateway = json.writeValueAsString(Map.of("bookingCode", booking.getBookingCode(),
+                "paymentType", "SETTLEMENT"));
+        mvc.perform(post("/api/v1/billing/vnpay/create-payment-url").header(AUTHORIZATION, reception)
+                        .contentType(APPLICATION_JSON).content(gateway))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(5017));
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).isEmpty();
+        assertThat(booking.getStatus()).isEqualTo(status);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = BookingStatus.class, names = {"PENDING", "CONFIRMED"})
+    void checkoutRequiresCheckInEvenWhenARoomIsAssigned(BookingStatus status) throws Exception {
+        Room room = room(RoomStatus.VACANT_CLEAN);
+        Booking booking = booking(room);
+        booking.setStatus(status);
+        String payload = json.writeValueAsString(Map.of("minibarByRoom", Map.of(room.getId(), Map.of()),
+                "settlement", Map.of("method", "CASH", "amount", ROOM_TOTAL)));
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/check-out")
+                        .header(AUTHORIZATION, bearer(Role.RECEPTIONIST)).contentType(APPLICATION_JSON).content(payload))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(3007));
+        String gateway = json.writeValueAsString(Map.of("bookingCode", booking.getBookingCode(),
+                "paymentType", "SETTLEMENT", "checkout", true));
+        mvc.perform(post("/api/v1/billing/vnpay/create-payment-url").header(AUTHORIZATION, bearer(Role.MANAGER))
+                        .contentType(APPLICATION_JSON).content(gateway))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(5017));
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).isEmpty();
+        assertThat(room.getStatus()).isEqualTo(RoomStatus.VACANT_CLEAN);
+        assertThat(booking.getStatus()).isEqualTo(status);
+    }
+
     @Test
-    void checksEveryRoomBeforeSettlementThenCleansVacatedRooms() throws Exception {
+    void oldStandaloneVnPayLinkCannotSettleBeforeCheckIn() {
+        Booking booking = booking(room(RoomStatus.VACANT_CLEAN));
+        booking.setStatus(BookingStatus.CONFIRMED);
+        String reference = booking.getBookingCode() + "_12345";
+        Payment pending = payments.save(Payment.builder().bookingId(booking.getId()).paymentCode(reference)
+                .paymentMethod(PaymentMethod.VN_PAY).paymentType(PaymentType.SETTLEMENT)
+                .paymentStatus(PaymentStatus.PENDING).amount(ROOM_TOTAL).build());
+        VnPayServiceImpl callback = AopTestUtils.getTargetObject(vnPay);
+        var result = callback.processVnPayReturn(vnpayCallback(reference, Long.toString(System.currentTimeMillis()), "00"));
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(pending.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentType.class, names = {"DEPOSIT", "FULL_PAYMENT"})
+    void advancePaymentDoesNotSettleTheBill(PaymentType type) throws Exception {
+        Booking booking = booking(room(RoomStatus.VACANT_CLEAN));
+        booking.setStatus(BookingStatus.PENDING);
+        String payload = json.writeValueAsString(Map.of("bookingCode", booking.getBookingCode(),
+                "paymentMethod", "CASH", "paymentType", type,
+                "amount", type == PaymentType.DEPOSIT ? 50000 : ROOM_TOTAL));
+        mvc.perform(post("/api/v1/billing/payments").header(AUTHORIZATION, bearer(Role.RECEPTIONIST))
+                        .contentType(APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated());
+        assertThat(billing.getBillSummary(booking.getBookingCode()).isSettled()).isFalse();
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).singleElement()
+                .extracting(Payment::getPaymentType).isEqualTo(type);
+    }
+
+    @Test
+    void fullyPrepaidGuestStillChecksOutWithoutASecondCharge() throws Exception {
+        Room room = room(RoomStatus.OCCUPIED);
+        Booking booking = booking(room);
+        minibarAlreadyChecked(booking, room);
+        payments.save(Payment.builder().bookingId(booking.getId()).paymentMethod(PaymentMethod.CASH)
+                .paymentType(PaymentType.FULL_PAYMENT).paymentStatus(PaymentStatus.COMPLETED).amount(ROOM_TOTAL).build());
+        var prepaid = billing.getBillSummary(booking.getBookingCode());
+        assertThat(prepaid.getBalance()).isZero();
+        assertThat(prepaid.isSettled()).isFalse();
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/check-out")
+                        .header(AUTHORIZATION, bearer(Role.RECEPTIONIST)).contentType(APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
+        assertThat(billing.getBillSummary(booking.getBookingCode()).isSettled()).isTrue();
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).singleElement()
+                .extracting(Payment::getPaymentType).isEqualTo(PaymentType.FULL_PAYMENT);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"CASH", "BANK_TRANSFER"})
+    void checksEveryRoomBeforeSettlementThenCleansVacatedRooms(PaymentMethod method) throws Exception {
         Room first = room(RoomStatus.OCCUPIED);
         Room second = room(RoomStatus.OCCUPIED);
         Booking booking = booking(first, second);
@@ -131,9 +235,17 @@ class HousekeepingCheckoutTest {
         mvc.perform(post(checkout).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(3010));
 
-        String cash = "{\"settlement\":{\"method\":\"CASH\",\"amount\":235000}}";
+        if (method == PaymentMethod.BANK_TRANSFER) {
+            mvc.perform(post(checkout).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON)
+                            .content("{\"settlement\":{\"method\":\"BANK_TRANSFER\",\"amount\":235000}}"))
+                    .andExpect(status().isBadRequest());
+            assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).isEmpty();
+        }
+        String settlement = method == PaymentMethod.CASH
+                ? "{\"settlement\":{\"method\":\"CASH\",\"amount\":235000}}"
+                : "{\"settlement\":{\"method\":\"BANK_TRANSFER\",\"amount\":235000,\"transferConfirmed\":true}}";
         for (int attempt = 0; attempt < 2; attempt++) {
-            mvc.perform(post(checkout).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(cash))
+            mvc.perform(post(checkout).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(settlement))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
         }
         mvc.perform(get("/api/v1/bookings/" + booking.getId()).header(AUTHORIZATION, reception))
@@ -143,7 +255,7 @@ class HousekeepingCheckoutTest {
         assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).singleElement()
                 .satisfies(payment -> {
                     assertThat(payment.getAmount()).isEqualByComparingTo("235000");
-                    assertThat(payment.getPaymentMethod()).isEqualTo(PaymentMethod.CASH);
+                    assertThat(payment.getPaymentMethod()).isEqualTo(method);
                 });
         for (Room room : new Room[]{first, second}) {
             assertThat(entityManager.find(Room.class, room.getId()).getStatus()).isEqualTo(RoomStatus.VACANT_DIRTY);
@@ -171,6 +283,87 @@ class HousekeepingCheckoutTest {
     }
 
     @Test
+    void guestDeclarationSettlesMultipleRoomsImmediatelyAndOnlyOnce() throws Exception {
+        Room first = room(RoomStatus.OCCUPIED);
+        Room second = room(RoomStatus.OCCUPIED);
+        Booking booking = booking(first, second);
+        String reception = bearer(Role.RECEPTIONIST);
+        String checkout = "/api/v1/bookings/" + booking.getId() + "/check-out";
+        String payload = json.writeValueAsString(Map.of(
+                "minibarByRoom", Map.of(first.getId(), Map.of("mb-water", 2, "mb-beer", 2), second.getId(), Map.of()),
+                "settlement", Map.of("method", "CASH", "amount", 270000)));
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(checkout).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(payload))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
+        }
+        assertThat(charges.findByBookingIdAndChargeTypeAndDeletedFalse(booking.getId(), ChargeType.MINIBAR))
+                .singleElement().satisfies(charge -> assertThat(charge.getAmount()).isEqualByComparingTo("70000"));
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).singleElement()
+                .satisfies(payment -> assertThat(payment.getAmount()).isEqualByComparingTo("270000"));
+        for (Room room : List.of(first, second)) {
+            assertThat(tasks.findByRoomIdAndTaskStatusInAndDeletedFalse(room.getId(), List.of(TaskStatus.PENDING)))
+                    .singleElement().extracting(HousekeepingTask::getTaskType).isEqualTo(TaskType.CHECKOUT_CLEAN);
+        }
+    }
+
+    @Test
+    void guestDeclarationReplacesAnOutstandingCheckWithoutWaiting() throws Exception {
+        Room room = room(RoomStatus.OCCUPIED);
+        Booking booking = booking(room);
+        String reception = bearer(Role.RECEPTIONIST);
+        mvc.perform(post(HOUSEKEEPING + "/bookings/" + booking.getId() + "/minibar-checks").header(AUTHORIZATION, reception))
+                .andExpect(status().isOk());
+        String payload = json.writeValueAsString(Map.of("minibarByRoom", Map.of(room.getId(), Map.of()),
+                "settlement", Map.of("method", "CASH", "amount", 200000)));
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/check-out")
+                        .header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
+        assertThat(charges.findByBookingIdAndChargeTypeAndDeletedFalse(booking.getId(), ChargeType.MINIBAR)).isEmpty();
+    }
+
+    @Test
+    void guestDeclarationRejectsInvalidProductsAndOtherRooms() throws Exception {
+        Room room = room(RoomStatus.OCCUPIED);
+        Booking booking = booking(room);
+        String reception = bearer(Role.RECEPTIONIST);
+        for (var declaration : List.of(Map.of(room.getId(), Map.of("mb-beer", 3)),
+                Map.of(room.getId(), Map.of("unknown", 1)), Map.of("other-room", Map.of()))) {
+            String payload = json.writeValueAsString(Map.of("minibarByRoom", declaration,
+                    "settlement", Map.of("method", "CASH", "amount", 200000)));
+            mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/check-out")
+                            .header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(payload))
+                    .andExpect(status().is4xxClientError());
+        }
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).isEmpty();
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CHECKED_IN);
+    }
+
+    @Test
+    void transferSettlesOnlyTheRemainderAndDoesNotIncreaseCashInHand() throws Exception {
+        Room room = room(RoomStatus.OCCUPIED);
+        Booking booking = booking(room);
+        booking.setTotalAmount(BigDecimal.valueOf(1_700_000));
+        payments.save(Payment.builder().bookingId(booking.getId()).paymentType(PaymentType.DEPOSIT)
+                .paymentMethod(PaymentMethod.CASH).paymentStatus(PaymentStatus.COMPLETED)
+                .amount(BigDecimal.valueOf(510_000)).build());
+        entityManager.flush();
+        var before = billing.getShiftReport(null, null, null);
+        String path = "/api/v1/bookings/" + booking.getId() + "/check-out";
+        String reception = bearer(Role.RECEPTIONIST);
+        String transfer = """
+                {"minibarByRoom":{"%s":{"mb-beer":2}},
+                 "settlement":{"method":"BANK_TRANSFER","amount":1260000,"transferConfirmed":true}}
+                """.formatted(room.getId());
+        mvc.perform(post(path).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(transfer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
+        assertThat(billing.getBillSummary(booking.getBookingCode()).getBalance()).isZero();
+        var after = billing.getShiftReport(null, null, null);
+        assertThat(after.getNetCashInHand()).isEqualByComparingTo(before.getNetCashInHand());
+        assertThat(after.getTotalBankTransferCollected().subtract(before.getTotalBankTransferCollected()))
+                .isEqualByComparingTo("1260000");
+    }
+
+    @Test
     void settlesWalletAndCreatesCleaningWorkInOneStep() throws Exception {
         Room room = room(RoomStatus.OCCUPIED);
         Booking booking = booking(room);
@@ -179,6 +372,10 @@ class HousekeepingCheckoutTest {
         entityManager.persist(wallet);
         String url = "/api/v1/bookings/" + booking.getId() + "/check-out";
         mvc.perform(post(url).header(AUTHORIZATION, bearer(Role.RECEPTIONIST)).contentType(APPLICATION_JSON)
+                        .content("{\"settlement\":{\"method\":\"WALLET\",\"amount\":200000}}"))
+                .andExpect(status().isForbidden());
+        assertThat(wallet.getBalance()).isEqualByComparingTo("250000");
+        mvc.perform(post(url).header(AUTHORIZATION, bearer(Role.MANAGER)).contentType(APPLICATION_JSON)
                         .content("{\"settlement\":{\"method\":\"WALLET\",\"amount\":200000}}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CHECKED_OUT"));
         assertThat(wallet.getBalance()).isEqualByComparingTo("50000");
@@ -190,18 +387,24 @@ class HousekeepingCheckoutTest {
     void vnpayCheckoutWaitsForConfirmationAndCanBeReplayed() throws Exception {
         Room room = room(RoomStatus.OCCUPIED);
         Booking booking = booking(room);
-        minibarAlreadyChecked(booking, room);
-        String request = "{\"bookingCode\":\"%s\",\"paymentType\":\"SETTLEMENT\",\"checkout\":true}"
-                .formatted(booking.getBookingCode());
+        booking.setTotalAmount(BigDecimal.valueOf(165_000));
+        String request = json.writeValueAsString(Map.of("bookingCode", booking.getBookingCode(),
+                "paymentType", "SETTLEMENT", "checkout", true,
+                "minibarByRoom", Map.of(room.getId(), Map.of("mb-beer", 1))));
         String path = "/api/v1/billing/vnpay/create-payment-url";
         mvc.perform(post(path).header(AUTHORIZATION, bearer(Role.ACCOUNTANT)).contentType(APPLICATION_JSON).content(request))
                 .andExpect(status().isForbidden());
         String reception = bearer(Role.RECEPTIONIST);
-        var urlResponse = mvc.perform(post(path).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(request))
+        mvc.perform(post(path).header(AUTHORIZATION, reception).contentType(APPLICATION_JSON).content(request))
+                .andExpect(status().isForbidden());
+        assertThat(payments.findByBookingIdAndDeletedFalse(booking.getId())).isEmpty();
+        var urlResponse = mvc.perform(post(path).header(AUTHORIZATION, bearer(Role.MANAGER)).contentType(APPLICATION_JSON).content(request))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String url = json.readTree(urlResponse.getContentAsByteArray()).path("data").path("paymentUrl").asText();
         String reference = UriComponentsBuilder.fromUriString(url).build().getQueryParams().getFirst("vnp_TxnRef");
         assertThat(reference).endsWith(BillingConstants.VNPAY_CHECKOUT_REFERENCE_SUFFIX);
+        assertThat(charges.findByBookingIdAndChargeTypeAndDeletedFalse(booking.getId(), ChargeType.MINIBAR))
+                .singleElement().satisfies(charge -> assertThat(charge.getAmount()).isEqualByComparingTo("35000"));
         assertThat(room.getStatus()).isEqualTo(RoomStatus.OCCUPIED);
         mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/check-out").header(AUTHORIZATION, reception)
                         .contentType(APPLICATION_JSON).content("{\"settlement\":{\"method\":\"CASH\",\"amount\":200000}}"))

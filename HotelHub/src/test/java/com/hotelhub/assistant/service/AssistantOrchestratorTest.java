@@ -22,11 +22,15 @@ import com.hotelhub.property.dto.response.RoomCategoryResponse;
 import com.hotelhub.property.service.RoomCategoryService;
 import com.hotelhub.property.service.RoomTypeService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 
@@ -38,6 +42,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AssistantOrchestratorTest {
+    private static final DateTimeFormatter CHAT_DATE = DateTimeFormatter.ofPattern("d/M/uuuu");
     private final AiClient ai = mock(AiClient.class);
     private final ChatMemoryService memory = mock(ChatMemoryService.class);
     private final ToolExecutor tools = mock(ToolExecutor.class);
@@ -72,13 +77,13 @@ class AssistantOrchestratorTest {
                 .satisfies(e -> assertThat(e.getErrorCode()).isEqualTo(AssistantErrorCode.TOOL_LIMIT));
     }
 
-    @Test
-    void policySuggestionUsesConfiguredTextAndSavesTheNewConversationWithoutGemini() {
+    @ParameterizedTest
+    @ValueSource(strings = {"Giờ nhận và trả phòng là mấy giờ?", "Giờ nhận phòng?", "Giờ trả phòng?"})
+    void policySuggestionUsesConfiguredTextAndSavesTheNewConversationWithoutGemini(String question) {
         var policy = mock(HotelPolicyTool.class);
         when(policy.getPolicy()).thenReturn("Giờ nhận phòng theo chính sách hiện tại.");
         when(tools.newSession()).thenReturn(localTools(mock(RoomSearchTool.class), mock(RoomDetailTool.class), policy).newSession());
         when(memory.context("owner", null)).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
-        String question = "Giờ nhận và trả phòng là mấy giờ?";
         when(memory.saveTurn("owner", null, null, question, "Giờ nhận phòng theo chính sách hiện tại.", RoomSearchMemory.EMPTY))
                 .thenReturn("new-id");
 
@@ -88,6 +93,34 @@ class AssistantOrchestratorTest {
         assertThat(reply.getMessage()).isEqualTo("Giờ nhận phòng theo chính sách hiện tại.");
         assertThat(reply.getConversationId()).isEqualTo("new-id");
         verifyNoInteractions(ai, prompts);
+    }
+
+    @Test
+    void roomTypeQuestionUsesTheCatalogWithoutGemini() {
+        var types = mock(RoomTypeService.class);
+        var catalog = new RoomDetailTool(types, mock(RoomCategoryService.class));
+        when(tools.newSession()).thenReturn(localTools(mock(RoomSearchTool.class), catalog, mock(HotelPolicyTool.class)).newSession());
+        when(memory.context("owner", null)).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
+
+        var response = orchestrator.run("owner", null, "Resort có những loại phòng nào?");
+
+        assertThat(response.getIntent()).isEqualTo(ChatIntent.ROOM_DETAIL);
+        verify(types).getActiveRoomTypes(null);
+        verifyNoInteractions(ai, prompts);
+    }
+
+    @Test
+    void asksForAllRequiredFieldsForTheOpenSearchSuggestion() {
+        var search = mock(RoomSearchTool.class);
+        when(tools.newSession()).thenReturn(localTools(search, mock(RoomDetailTool.class), mock(HotelPolicyTool.class)).newSession());
+        when(memory.context("owner", null)).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
+
+        var response = orchestrator.run("owner", null, "Tôi muốn tìm phòng trống.");
+
+        assertThat(response.getMissingFields()).containsExactly(ChatMissingField.CHECK_IN_DATE, ChatMissingField.CHECK_OUT_DATE,
+                ChatMissingField.ADULTS, ChatMissingField.CHILDREN);
+        assertThat(response.getRooms()).isEmpty();
+        verifyNoInteractions(ai, prompts, search);
     }
 
     @Test
@@ -113,21 +146,119 @@ class AssistantOrchestratorTest {
         verifyNoInteractions(bookings);
 
         var example = first.getMessage().split("[“”]")[1];
-        var second = orchestrator.run("owner", "conversation", example.replace("0 trẻ em", "1 trẻ em"));
+        var second = orchestrator.run("owner", "conversation", example);
         verify(bookings).checkAvailability(checkIn, checkOut, null);
         assertThat(second.getRooms()).hasSize(1);
         var payload = second.getActions().getFirst().getPayload();
         assertThat(payload.getRoomTypeId()).isEqualTo("type-1");
         assertThat(payload.getAdults()).isEqualTo(2);
-        assertThat(payload.getChildren()).isEqualTo(1);
-        verify(memory).saveTurn("owner", "conversation", 2L, example.replace("0 trẻ em", "1 trẻ em"), second.getMessage(),
-                new RoomSearchMemory(checkIn, checkOut, 2, 1, null, null, null, null));
+        assertThat(payload.getChildren()).isZero();
+        verify(memory).saveTurn("owner", "conversation", 2L, example, second.getMessage(),
+                new RoomSearchMemory(checkIn, checkOut, 2, 0, null, null, null, null));
         verifyNoInteractions(ai, prompts);
     }
 
     @Test
+    void asksForTheMissingCheckInThenSearchesWithTheRememberedCheckOutAndGuestsWithoutGemini() {
+        var bookings = mock(BookingService.class);
+        var catalog = new RoomDetailTool(mock(RoomTypeService.class), mock(RoomCategoryService.class));
+        var local = localTools(new RoomSearchTool(bookings, catalog), catalog, mock(HotelPolicyTool.class));
+        when(tools.newSession()).thenAnswer(invocation -> local.newSession());
+
+        var checkIn = ChatMemoryService.today().plusDays(7);
+        var checkOut = checkIn.plusDays(2);
+        var partialSearch = new RoomSearchMemory(null, checkOut, 2, 0, null, null, null, null);
+        when(memory.context("owner", "conversation")).thenReturn(
+                new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, 2L),
+                new ChatMemoryService.Context(List.of(), partialSearch, 4L));
+        when(bookings.checkAvailability(checkIn, checkOut, null)).thenReturn(List.of(
+                RoomAvailabilityResponse.builder().roomTypeId("type-1").roomTypeName("Deluxe")
+                        .basePrice(new BigDecimal("1300000")).availableRoomsCount(1).maxOccupancy(3).build()));
+
+        String question = "Tôi muốn tìm phòng cho 2 người lớn, không có trẻ em, trả ngày " + CHAT_DATE.format(checkOut) + ".";
+        var clarification = orchestrator.run("owner", "conversation", question);
+
+        assertThat(clarification.getMissingFields()).containsExactly(ChatMissingField.CHECK_IN_DATE);
+        assertThat(clarification.getMessage()).contains("ngày nhận phòng");
+        assertThat(clarification.getRooms()).isEmpty();
+        verify(memory).saveTurn("owner", "conversation", 2L, question, clarification.getMessage(), partialSearch);
+        verifyNoInteractions(bookings);
+
+        String answer = "Ngày nhận phòng là " + CHAT_DATE.format(checkIn) + ".";
+        var result = orchestrator.run("owner", "conversation", answer);
+
+        verify(bookings).checkAvailability(checkIn, checkOut, null);
+        assertThat(result.getMissingFields()).isEmpty();
+        assertThat(result.getRooms()).hasSize(1);
+        var payload = result.getActions().getFirst().getPayload();
+        assertThat(payload.getAdults()).isEqualTo(2);
+        assertThat(payload.getChildren()).isZero();
+        verify(memory).saveTurn("owner", "conversation", 4L, answer, result.getMessage(),
+                new RoomSearchMemory(checkIn, checkOut, 2, 0, null, null, null, null));
+        verifyNoInteractions(ai, prompts);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Nhận ngày %s, trả ngày %s, 2 người lớn, không có trẻ em. | 0 | true
+            Tìm phòng từ %s đến %s cho 2 người lớn, 1 trẻ em. | 1 | true
+            Tìm phòng từ %s đến %s cho 2 người lớn, không có trẻ em, tối đa 1.000 đồng/đêm. | 0 | false
+            """)
+    void searchesDatedRequestsUsingHotelHubPricesAndTheGivenBudget(String template, int children, boolean hasMatch) {
+        var bookings = mock(BookingService.class);
+        var catalog = new RoomDetailTool(mock(RoomTypeService.class), mock(RoomCategoryService.class));
+        when(tools.newSession()).thenReturn(localTools(new RoomSearchTool(bookings, catalog), catalog,
+                mock(HotelPolicyTool.class)).newSession());
+        when(memory.context("owner", null)).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
+        var checkIn = ChatMemoryService.today().plusDays(7);
+        var checkOut = checkIn.plusDays(2);
+        when(bookings.checkAvailability(checkIn, checkOut, null)).thenReturn(List.of(
+                RoomAvailabilityResponse.builder().roomTypeId("type-1").roomTypeName("Deluxe")
+                        .basePrice(new BigDecimal("1300000")).availableRoomsCount(1).maxOccupancy(3).build()));
+        String question = template.formatted(CHAT_DATE.format(checkIn), CHAT_DATE.format(checkOut));
+
+        var response = orchestrator.run("owner", null, question);
+
+        assertThat(response.getMissingFields()).isEmpty();
+        if (hasMatch) {
+            assertThat(response.getRooms()).singleElement().satisfies(room -> {
+                assertThat(room.getRoomTypeId()).isEqualTo("type-1");
+                assertThat(room.getBasePricePerNight()).isEqualByComparingTo("1300000");
+                assertThat(room.getChildren()).isEqualTo(children);
+            });
+        } else {
+            assertThat(response.getRooms()).isEmpty();
+            assertThat(response.getMessage()).contains("Chưa tìm thấy loại phòng phù hợp");
+        }
+        var budget = hasMatch ? null : new BigDecimal("1000");
+        verify(memory).saveTurn("owner", null, null, question, response.getMessage(),
+                new RoomSearchMemory(checkIn, checkOut, 2, children, budget, null, null, null));
+        verify(bookings).checkAvailability(checkIn, checkOut, null);
+        verifyNoInteractions(ai, prompts);
+    }
+
+    @Test
+    void explainsInvalidDatesInTheChatAndPreservesTheLastValidCriteria() {
+        var checkIn = ChatMemoryService.today().plusDays(7);
+        var checkOut = checkIn.plusDays(2);
+        var state = new RoomSearchMemory(null, checkOut, 2, 0, null, null, null, null);
+        when(memory.context("owner", "conversation")).thenReturn(new ChatMemoryService.Context(List.of(), state, 4L));
+        when(tools.newSession()).thenReturn(session);
+        String message = "Nhận ngày %s, trả ngày %s, 2 người lớn, không có trẻ em."
+                .formatted(CHAT_DATE.format(checkOut), CHAT_DATE.format(checkIn));
+
+        var response = orchestrator.run("owner", "conversation", message);
+
+        assertThat(response.getMessage()).contains("Ngày trả phòng phải sau ngày nhận phòng");
+        assertThat(response.getRooms()).isEmpty();
+        assertThat(response.getActions()).isEmpty();
+        verify(memory).saveTurn("owner", "conversation", 4L, message, response.getMessage(), state);
+        verifyNoInteractions(ai, prompts, session);
+    }
+
+    @Test
     void aCompoundRequestStillGoesToGemini() {
-        String question = "Resort có những hạng phòng nào phù hợp cho gia đình có trẻ nhỏ?";
+        String question = "Xin chào, resort có những hạng phòng nào phù hợp cho gia đình có trẻ nhỏ?";
         prepare(question, "{\"intent\":\"ROOM_DETAIL\",\"missingFields\":[]}");
         orchestrator.run("owner", "conversation", question);
 
@@ -140,14 +271,18 @@ class AssistantOrchestratorTest {
     }
 
     @Test
-    void greetsWithoutCreatingRoomsOrActions() {
-        prepare("Xin chào", "{\"intent\":\"GENERAL_CHAT\",\"missingFields\":[]}");
-        var response = orchestrator.run("owner", "conversation", "Xin chào");
+    void greetsWithoutCallingGeminiOrCreatingRoomsAndActions() {
+        when(tools.newSession()).thenReturn(session);
+        when(memory.context("owner", "conversation")).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
+        String greeting = "Xin chào!";
+        var response = orchestrator.run("owner", "conversation", greeting);
 
         assertThat(response.getIntent()).isEqualTo(ChatIntent.GENERAL_CHAT);
         assertThat(response.getMessage()).startsWith("Xin chào");
         assertThat(response.getRooms()).isEmpty();
         assertThat(response.getActions()).isEmpty();
+        verifyNoInteractions(ai, prompts);
+        verify(memory).saveTurn("owner", "conversation", null, greeting, response.getMessage(), RoomSearchMemory.EMPTY);
     }
 
     @Test

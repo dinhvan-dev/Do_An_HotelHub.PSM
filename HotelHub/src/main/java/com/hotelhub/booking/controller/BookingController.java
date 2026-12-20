@@ -162,7 +162,7 @@ public class BookingController {
     }
 
     @PostMapping("/{id}/check-out")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'RECEPTIONIST')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER') or (hasRole('RECEPTIONIST') and #p1.supportsReceptionPayment())")
     public ApiResponse<BookingDetailResponse> checkOut(
             @PathVariable String id,
             @Valid @RequestBody CheckOutRequest request

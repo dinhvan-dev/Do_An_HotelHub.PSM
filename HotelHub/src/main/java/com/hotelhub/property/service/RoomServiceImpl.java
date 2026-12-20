@@ -274,10 +274,9 @@ public class RoomServiceImpl implements RoomService {
         long totalRooms = vacantClean + occupied + vacantDirty + maintenance;
 
         // 4. Tính tỷ lệ lấp đầy phòng (Occupancy Rate = (occupied / totalRooms) * 100)
-        // Làm tròn 1 chữ số thập phân (ví dụ: 65.5%) và xử lý tránh chia cho 0
         double occupancyRate = 0.0;
         if (totalRooms > 0) {
-            occupancyRate = Math.round(((double) occupied / totalRooms * 100) * 10.0) / 10.0;
+            occupancyRate = 100.0 * occupied / totalRooms;
         }
 
         log.info("[RoomService] Thống kê thành công: Total={}, Occupied={}, Clean={}, Dirty={}, Maint={}, OccupancyRate={}%",

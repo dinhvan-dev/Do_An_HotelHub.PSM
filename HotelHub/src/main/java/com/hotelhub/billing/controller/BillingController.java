@@ -31,7 +31,7 @@ public class BillingController {
     }
 
     /**
-     * Thu tiền khách (Tiền cọc hoặc Tất toán trả phòng)
+     * Ghi nhận thanh toán trước. Tất toán thuộc thủ tục trả phòng.
      */
     @PostMapping("/payments")
     @ResponseStatus(HttpStatus.CREATED)

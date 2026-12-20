@@ -1,5 +1,6 @@
 package com.hotelhub.assistant.tool;
 
+import com.hotelhub.assistant.domain.RoomSearchMemory;
 import com.hotelhub.assistant.dto.request.RoomSearchRequest;
 import com.hotelhub.assistant.dto.response.RoomRecommendationResponse;
 import com.hotelhub.assistant.exception.AssistantErrorCode;
@@ -30,7 +31,7 @@ public class RoomSearchTool {
         if (r==null || r.getCheckInDate()==null || r.getCheckOutDate()==null || r.getAdults()==null || r.getChildren()==null
                 || r.getCheckInDate().isBefore(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")))
                 || !r.getCheckOutDate().isAfter(r.getCheckInDate())
-                || ChronoUnit.DAYS.between(r.getCheckInDate(),r.getCheckOutDate())>30
+                || ChronoUnit.DAYS.between(r.getCheckInDate(),r.getCheckOutDate())>RoomSearchMemory.MAX_STAY_NIGHTS
                 || r.getAdults()<1 || r.getAdults()>10 || r.getChildren()<0 || r.getChildren()>6
                 || r.getCheckOutDate().getYear()>9999
                 || (r.getMaxPricePerNight()!=null && r.getMaxPricePerNight().signum()<0))

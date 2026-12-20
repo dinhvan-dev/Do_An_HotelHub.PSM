@@ -255,6 +255,54 @@ public class HousekeepingServiceImpl implements HousekeepingService {
             return response(task, room);
         }
         requireOccupiedBooking(booking);
+        postItems(booking, room, task);
+        return response(task, room);
+    }
+
+    @Override
+    @Transactional
+    public void recordGuestMinibar(Booking booking, List<String> roomIds, Map<String, Map<String, Integer>> minibarByRoom) {
+        requireOccupiedBooking(booking);
+        if (roomIds.isEmpty() || roomIds.contains(null) || !roomIds.containsAll(minibarByRoom.keySet())) {
+            throw new BusinessException(HousekeepingErrorCode.INVALID_MINIBAR_BOOKING);
+        }
+        // Booking đã được khóa khi bắt đầu trả phòng. Dùng chung bản ghi với luồng kiểm minibar cũ.
+        var existing = minibarChecks(booking.getId()).stream()
+                .filter(task -> task.getTaskStatus() != TaskStatus.CANCELLED)
+                .collect(Collectors.toMap(HousekeepingTask::getRoomId, Function.identity()));
+        for (String roomId : roomIds.stream().sorted().toList()) {
+            HousekeepingTask task = existing.get(roomId);
+            if (task != null && task.getMinibarPostedAt() != null) {
+                if (minibarByRoom.containsKey(roomId) && !Objects.equals(task.getMinibarItems(), minibarByRoom.get(roomId))) {
+                    throw new BusinessException(HousekeepingErrorCode.MINIBAR_CHANGED);
+                }
+                continue;
+            }
+            Map<String, Integer> items = validateMinibarItems(minibarByRoom.get(roomId));
+            Room room = lockRoom(roomId);
+            validateRoom(room, TaskType.MINIBAR_CHECK);
+            if (task != null && task.getTaskStatus() == TaskStatus.COMPLETED && items.equals(task.getMinibarItems())) {
+                postItems(booking, room, task);
+                continue;
+            }
+            if (task != null) {
+                // Giữ kết quả cũ để đối chiếu, giải phóng khóa duy nhất của phòng trước khi ghi khai báo.
+                task.setTaskStatus(TaskStatus.CANCELLED);
+                housekeepingTaskRepository.flush();
+            }
+            HousekeepingTask declaration = HousekeepingTask.builder()
+                    .roomId(roomId).bookingId(booking.getId())
+                    .taskType(TaskType.MINIBAR_CHECK).taskStatus(TaskStatus.COMPLETED)
+                    .minibarItems(items).completedTime(Instant.now())
+                    .notes("Lễ tân ghi nhận theo khai báo của khách khi trả phòng")
+                    .completionNotes(items.isEmpty() ? "Khách không sử dụng minibar" : "Khách khai báo tại quầy")
+                    .build();
+            postItems(booking, room, declaration);
+            housekeepingTaskRepository.save(declaration);
+        }
+    }
+
+    private void postItems(Booking booking, Room room, HousekeepingTask task) {
         for (var item : validateMinibarItems(task.getMinibarItems()).entrySet()) {
             MinibarProduct product = PRODUCTS.get(item.getKey());
             if (product.unitPrice().signum() > 0) {
@@ -264,7 +312,6 @@ public class HousekeepingServiceImpl implements HousekeepingService {
             }
         }
         task.setMinibarPostedAt(Instant.now());
-        return response(task, room);
     }
 
     @Override

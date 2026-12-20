@@ -4,6 +4,7 @@ import com.hotelhub.billing.dto.request.*;
 import com.hotelhub.billing.dto.response.*;
 
 import com.hotelhub.booking.domain.Booking;
+import com.hotelhub.booking.dto.request.CheckOutRequest;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.math.BigDecimal;
@@ -18,14 +19,17 @@ public interface BillingService {
     // 2. Thêm một khoản phụ phí vào đơn đặt phòng
     ChargeResponse addCharge(AddChargeRequest request);
 
-    // 3. Thực hiện thu tiền (cọc hoặc tất toán)
+    // 3. Ghi nhận thanh toán trước khi xác nhận đặt phòng.
     PaymentResponse processPayment(PaymentCreateRequest request);
+
+    // Chỉ gọi trong giao dịch trả phòng, sau khi khóa đơn và đối chiếu minibar.
+    void settleAtCheckout(Booking booking, CheckOutRequest.Settlement settlement, String note);
 
     // 4. Lấy bảng kê hóa đơn tổng hợp (để xem hoặc in hóa đơn)
     BillSummaryResponse getBillSummary(String bookingCode);
 
-    // 5. Kiểm tra hóa đơn của đơn đặt phòng đã tất toán hết nợ chưa (balance <= 0)
-    boolean isBookingSettled(String bookingId);
+    // 5. Kiểm tra số tiền đã thu trước khi hoàn tất trả phòng.
+    boolean isBookingPaidInFull(String bookingId);
 
     /**
      * Thực hiện thanh toán tiền cọc giữ chỗ cho đơn đặt phòng online.

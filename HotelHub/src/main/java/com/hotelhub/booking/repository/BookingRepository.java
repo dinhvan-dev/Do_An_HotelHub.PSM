@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -86,30 +87,23 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     List<Booking> findGuestNotices(@Param("guestId") String guestId, @Param("tomorrow") LocalDate tomorrow,
                                    @Param("since") java.time.Instant since);
 
-    long countByDeletedFalse();
+    long countByDeletedFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(Instant start, Instant end);
 
-    long countByStatusAndDeletedFalse(BookingStatus status);
+    long countByDeletedFalseAndStatusAndCancelledAtGreaterThanEqualAndCancelledAtLessThan(
+            BookingStatus status, Instant start, Instant end);
 
     @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
     @Query("""
         SELECT b FROM Booking b
         WHERE b.deleted = false
-          AND b.status NOT IN (com.hotelhub.booking.domain.BookingStatus.CANCELLED, com.hotelhub.booking.domain.BookingStatus.NO_SHOW)
+          AND b.status IN (com.hotelhub.booking.domain.BookingStatus.CHECKED_IN, com.hotelhub.booking.domain.BookingStatus.CHECKED_OUT)
           AND b.checkInDate < :toDate
           AND b.checkOutDate > :fromDate
     """)
-    List<Booking> findActiveBookingsOverlapping(
+    List<Booking> findStaysOverlapping(
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate
     );
-
-    @EntityGraph(value = "Booking.withItems", type = EntityGraph.EntityGraphType.LOAD)
-    @Query("""
-        SELECT b FROM Booking b
-        WHERE b.deleted = false
-          AND b.status NOT IN (com.hotelhub.booking.domain.BookingStatus.CANCELLED, com.hotelhub.booking.domain.BookingStatus.NO_SHOW)
-    """)
-    List<Booking> findAllActiveNonCancelledWithItems();
 
     List<Booking> findAllByGuestIdAndDeletedFalseOrderByCreatedAtDesc(String guestId);
 

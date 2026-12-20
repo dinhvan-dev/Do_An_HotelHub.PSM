@@ -89,6 +89,10 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
 
     long countByDeletedFalse();
 
+    long countByActiveTrueAndDeletedFalse();
+
+    long countByActiveTrueAndDeletedFalseAndStatus(RoomStatus status);
+
     long countByStatusAndDeletedFalse(RoomStatus status);
 
     @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})

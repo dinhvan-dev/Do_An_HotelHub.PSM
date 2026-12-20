@@ -24,12 +24,12 @@ public class RoomTypeRevenueResponse {
     /** Tên hạng phòng */
     private String roomTypeName;
 
-    /** Tổng doanh thu từ hạng phòng này (SUM subtotal của booking_items) */
+    /** Tiền phòng của các đêm thuộc kỳ báo cáo. */
     private BigDecimal totalRevenue;
 
     /** Tổng số đêm đã bán của hạng phòng */
     private long totalNightsSold;
 
-    /** Tỷ lệ đóng góp vào tổng doanh thu khách sạn (%) */
+    /** Tỷ trọng trong doanh thu phòng (%), giữ tên trường cũ cho API. */
     private double occupancyRate;
 }

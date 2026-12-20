@@ -12,6 +12,7 @@ import java.util.List;
 public record RoomSearchMemory(LocalDate checkInDate, LocalDate checkOutDate, Integer adults, Integer children,
                                BigDecimal maxPricePerNight, String roomCategoryId, RoomViewType viewType,
                                String selectedRoomTypeId) {
+    public static final int MAX_STAY_NIGHTS = 30;
     public static final RoomSearchMemory EMPTY = new RoomSearchMemory(null, null, null, null, null, null, null, null);
 
     public RoomSearchMemory {
@@ -31,7 +32,7 @@ public record RoomSearchMemory(LocalDate checkInDate, LocalDate checkOutDate, In
     public RoomSearchMemory withoutExpiredDates(LocalDate today) {
         LocalDate validCheckIn = checkInDate != null && !checkInDate.isBefore(today) ? checkInDate : null;
         boolean invalidCheckOut = checkOutDate != null && (!checkOutDate.isAfter(today) || (validCheckIn != null
-                && (!checkOutDate.isAfter(validCheckIn) || ChronoUnit.DAYS.between(validCheckIn, checkOutDate) > 30)));
+                && (!checkOutDate.isAfter(validCheckIn) || ChronoUnit.DAYS.between(validCheckIn, checkOutDate) > MAX_STAY_NIGHTS)));
         return new RoomSearchMemory(validCheckIn, invalidCheckOut ? null : checkOutDate,
                 adults, children, maxPricePerNight, roomCategoryId, viewType, selectedRoomTypeId);
     }

@@ -56,6 +56,13 @@ public class Booking extends BaseEntity {
         @Column(name = "check_out_date", nullable = false)
         private LocalDate checkOutDate; // Ngày trả phòng
 
+        // Giữ nguyên lịch đặt và giá đã thỏa thuận khi khách nhận muộn hoặc trả sớm.
+        @Column(name = "actual_check_in_date")
+        private LocalDate actualCheckInDate;
+
+        @Column(name = "actual_check_out_date")
+        private LocalDate actualCheckOutDate;
+
         @Column(name = "expected_check_in_time")
         private LocalTime expectedCheckInTime;
 

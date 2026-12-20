@@ -6,6 +6,7 @@ import lombok.Getter;
 public enum PaymentMethod {
     VN_PAY("Thanh toán qua VN PAY"),
     CASH("Thanh toán bằng tiền mặt"),
+    BANK_TRANSFER("Chuyển khoản ngân hàng tại quầy"),
     WALLET("Thanh toán bằng Ví HotelHub");
 
     private final String description;

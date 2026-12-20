@@ -53,8 +53,9 @@ public class ReportController {
      */
     @GetMapping("/revenue-by-room-type")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ACCOUNTANT')")
-    public ApiResponse<List<RoomTypeRevenueResponse>> getRevenueByRoomType() {
+    public ApiResponse<List<RoomTypeRevenueResponse>> getRevenueByRoomType(
+            @RequestParam(defaultValue = "30") int days) {
         return ApiResponse.success("Lấy phân bổ doanh thu theo hạng phòng thành công",
-                reportService.getRevenueByRoomType());
+                reportService.getRevenueByRoomType(days));
     }
 }

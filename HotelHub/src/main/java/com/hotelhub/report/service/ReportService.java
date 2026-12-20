@@ -1,12 +1,15 @@
 package com.hotelhub.report.service;
 
+import com.hotelhub.billing.domain.BookingCharge;
 import com.hotelhub.billing.domain.Payment;
 import com.hotelhub.billing.enums.PaymentType;
+import com.hotelhub.billing.repository.BookingChargeRepository;
 import com.hotelhub.billing.repository.PaymentRepository;
 import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.repository.BookingRepository;
+import com.hotelhub.property.domain.RoomStatus;
 import com.hotelhub.property.domain.RoomType;
 import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
@@ -14,8 +17,8 @@ import com.hotelhub.report.dto.response.DailyRevenueResponse;
 import com.hotelhub.report.dto.response.RevenueMetricsResponse;
 import com.hotelhub.report.dto.response.RoomTypeRevenueResponse;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -23,246 +26,185 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ReportService {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final PaymentRepository paymentRepository;
+    private final BookingChargeRepository chargeRepository;
     private final BookingRepository bookingRepository;
     private final RoomRepository roomRepository;
     private final RoomTypeRepository roomTypeRepository;
 
-    private static final ZoneId ZONE_VN = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-
-    // =========================================================================
-    // 1. TỔNG QUAN KPI (GET /api/v1/reports/revenue)
-    // =========================================================================
-
-    /**
-     * Tính toán tất cả chỉ số KPI quan trọng (ADR, RevPAR, Occupancy Rate, Total Revenue, Bookings)
-     * với số lượng truy vấn SQL tối giản (không gọi findAll() toàn bảng).
-     */
     public RevenueMetricsResponse getOverviewMetrics(int days) {
-        int safeDays = Math.max(1, days);
-        LocalDate today = LocalDate.now(ZONE_VN);
-        LocalDate fromDate = today.minusDays(safeDays);
-        LocalDate prevFromDate = fromDate.minusDays(safeDays);
-
-        Instant prevFromInstant = prevFromDate.atStartOfDay(ZONE_VN).toInstant();
-        Instant fromInstant = fromDate.atStartOfDay(ZONE_VN).toInstant();
-        Instant toInstant = today.plusDays(1).atStartOfDay(ZONE_VN).toInstant();
-
-        // 1 query lấy toàn bộ giao dịch hoàn tất cho cả kỳ hiện tại lẫn kỳ trước
-        List<Payment> periodPayments = paymentRepository.findShiftPayments(prevFromInstant, toInstant, null);
-        BigDecimal totalRevenue = sumNetPaymentsInRange(periodPayments, fromInstant, toInstant);
-        BigDecimal prevRevenue = sumNetPaymentsInRange(periodPayments, prevFromInstant, fromInstant);
-        Double revenueGrowth = calcGrowthPercent(prevRevenue, totalRevenue);
-
-        // 1 query duy nhất lấy các đơn đặt phòng hoạt động giao thoa trong cả 2 kỳ (kèm items)
-        List<Booking> overlappingBookings = bookingRepository.findActiveBookingsOverlapping(prevFromDate, today.plusDays(1));
-        long totalNightsSold = countRoomNightsInRange(overlappingBookings, fromDate, today);
-        long prevNightsSold = countRoomNightsInRange(overlappingBookings, prevFromDate, fromDate);
-
-        BigDecimal adr = BigDecimal.ZERO;
-        if (totalNightsSold > 0 && totalRevenue.compareTo(BigDecimal.ZERO) > 0) {
-            adr = totalRevenue.divide(BigDecimal.valueOf(totalNightsSold), 0, RoundingMode.HALF_UP);
-        }
-
-        long totalRooms = roomRepository.countByDeletedFalse();
-        double occupancyRate = 0.0;
-        double prevOccupancy = 0.0;
-        if (totalRooms > 0) {
-            long availableRoomNights = totalRooms * safeDays;
-            occupancyRate = Math.min(100.0, (double) totalNightsSold / availableRoomNights * 100.0);
-            prevOccupancy = Math.min(100.0, (double) prevNightsSold / availableRoomNights * 100.0);
-        }
-        Double occupancyGrowth = prevOccupancy == 0.0 ? null : round2(occupancyRate - prevOccupancy);
-
-        BigDecimal revPar = adr.multiply(BigDecimal.valueOf(occupancyRate / 100.0))
-                .setScale(0, RoundingMode.HALF_UP);
-
-        // Đếm trực tiếp dưới DB, loại trừ bản ghi đã xóa mềm (deleted = true)
-        long totalBookings = bookingRepository.countByDeletedFalse();
-        long cancelledBookings = bookingRepository.countByStatusAndDeletedFalse(BookingStatus.CANCELLED);
+        LocalDate end = LocalDate.now(ZONE).plusDays(1);
+        LocalDate start = end.minusDays(Math.max(1, days));
+        Period current = new Period();
+        Period previous = new Period();
+        load(start, end, current, previous);
+        Instant since = start.atStartOfDay(ZONE).toInstant();
+        Instant until = end.atStartOfDay(ZONE).toInstant();
 
         return RevenueMetricsResponse.builder()
-                .totalRevenue(totalRevenue)
-                .occupancyRate(round2(occupancyRate))
-                .adr(adr)
-                .revPar(revPar)
-                .totalBookings(totalBookings)
-                .cancelledBookings(cancelledBookings)
-                .revenueGrowth(revenueGrowth != null ? round2(revenueGrowth) : null)
-                .occupancyGrowth(occupancyGrowth)
+                .totalRevenue(current.revenue())
+                .roomRevenue(current.rooms.amount)
+                .serviceRevenue(current.extras)
+                .netPayments(current.netPayments)
+                .totalNightsSold(current.rooms.nights)
+                .availableRoomNights(current.capacity)
+                .occupancyRate(current.occupancy())
+                .adr(average(current.rooms.amount, current.rooms.nights))
+                .revPar(average(current.rooms.amount, current.capacity))
+                .revenueGrowth(previous.revenue().signum() == 0 ? null :
+                        current.revenue().subtract(previous.revenue()).movePointRight(2)
+                                .divide(previous.revenue(), 2, RoundingMode.HALF_UP).doubleValue())
+                .occupancyGrowth(previous.occupancy() == 0 ? null :
+                        Math.round((current.occupancy() - previous.occupancy()) * 100) / 100.0)
+                .totalBookings(bookingRepository.countByDeletedFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(since, until))
+                .cancelledBookings(bookingRepository.countByDeletedFalseAndStatusAndCancelledAtGreaterThanEqualAndCancelledAtLessThan(
+                        BookingStatus.CANCELLED, since, until))
+                .daily(current.daily)
+                .roomTypes(breakdown(current))
                 .build();
     }
 
-    // =========================================================================
-    // 2. CHUỖI THỜI GIAN NGÀY (GET /api/v1/reports/occupancy)
-    // =========================================================================
-
-    /**
-     * Trả về mảng doanh thu + công suất theo từng ngày bằng đúng 2 truy vấn DB tổng (Zero loop queries).
-     */
     public List<DailyRevenueResponse> getDailyReport(int days) {
-        int safeDays = Math.max(1, days);
-        LocalDate today = LocalDate.now(ZONE_VN);
-        LocalDate fromDate = today.minusDays(safeDays - 1);
-        long totalRooms = Math.max(1, roomRepository.countByDeletedFalse());
-
-        Instant fromInstant = fromDate.atStartOfDay(ZONE_VN).toInstant();
-        Instant toInstant = today.plusDays(1).atStartOfDay(ZONE_VN).toInstant();
-
-        // 1 query gom doanh thu theo từng ngày (múi giờ Việt Nam)
-        Map<LocalDate, BigDecimal> revenueByDate = new HashMap<>();
-        for (Payment p : paymentRepository.findShiftPayments(fromInstant, toInstant, null)) {
-            if (p.getCreatedAt() == null) continue;
-            LocalDate payDate = p.getCreatedAt().atZone(ZONE_VN).toLocalDate();
-            BigDecimal delta = PaymentType.REFUND.equals(p.getPaymentType())
-                    ? p.getAmount().negate()
-                    : p.getAmount();
-            revenueByDate.merge(payDate, delta, BigDecimal::add);
-        }
-
-        // 1 query tải toàn bộ đơn giao thoa trong khoảng ngày báo cáo
-        List<Booking> overlappingBookings = bookingRepository.findActiveBookingsOverlapping(fromDate, today.plusDays(1));
-
-        List<DailyRevenueResponse> result = new ArrayList<>(safeDays);
-        for (LocalDate date = fromDate; !date.isAfter(today); date = date.plusDays(1)) {
-            final LocalDate targetDate = date;
-            BigDecimal dayRevenue = revenueByDate.getOrDefault(targetDate, BigDecimal.ZERO).max(BigDecimal.ZERO);
-
-            long roomsSold = overlappingBookings.stream()
-                    .filter(b -> b.getCheckInDate() != null
-                            && b.getCheckOutDate() != null
-                            && !b.getCheckInDate().isAfter(targetDate)
-                            && b.getCheckOutDate().isAfter(targetDate))
-                    .flatMap(b -> b.getItems().stream())
-                    .filter(bi -> !bi.isDeleted())
-                    .count();
-
-            double occupancy = Math.min(100.0, (double) roomsSold / totalRooms * 100.0);
-
-            result.add(DailyRevenueResponse.builder()
-                    .date(targetDate.format(DATE_FMT))
-                    .revenue(dayRevenue)
-                    .occupancyRate(round2(occupancy))
-                    .roomsSold(roomsSold)
-                    .build());
-        }
-
-        return result;
+        return period(days).daily;
     }
 
-    // =========================================================================
-    // 3. DOANH THU THEO HẠNG PHÒNG (GET /api/v1/reports/revenue-by-room-type)
-    // =========================================================================
+    public List<RoomTypeRevenueResponse> getRevenueByRoomType(int days) {
+        return breakdown(period(days));
+    }
 
-    /**
-     * Phân bổ doanh thu + số đêm đã bán theo từng loại phòng (1 query gom Booking + 1 query RoomType).
-     */
-    public List<RoomTypeRevenueResponse> getRevenueByRoomType() {
-        List<Booking> activeBookings = bookingRepository.findAllActiveNonCancelledWithItems();
+    private Period period(int days) {
+        LocalDate end = LocalDate.now(ZONE).plusDays(1);
+        Period current = new Period();
+        load(end.minusDays(Math.max(1, days)), end, current, null);
+        return current;
+    }
 
-        Map<String, BigDecimal> revenueByRoomType = new HashMap<>();
-        Map<String, Long> nightsByRoomType = new HashMap<>();
+    // [start, end) theo giờ Việt Nam. Truy vấn chung hai kỳ khi cần so sánh.
+    private void load(LocalDate start, LocalDate end, Period current, Period previous) {
+        LocalDate from = previous == null ? start : start.minusDays(end.toEpochDay() - start.toEpochDay());
+        Map<LocalDate, Day> ledger = new LinkedHashMap<>();
+        from.datesUntil(end).forEach(date -> ledger.put(date, new Day()));
 
-        for (Booking b : activeBookings) {
-            long nights = (b.getCheckInDate() != null && b.getCheckOutDate() != null)
-                    ? Math.max(0, ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()))
-                    : 0;
-            for (BookingItem bi : b.getItems()) {
-                if (bi.isDeleted() || bi.getRoomTypeId() == null) continue;
-                BigDecimal subtotal = bi.getSubtotal() != null ? bi.getSubtotal() : BigDecimal.ZERO;
-                revenueByRoomType.merge(bi.getRoomTypeId(), subtotal, BigDecimal::add);
-                nightsByRoomType.merge(bi.getRoomTypeId(), nights, Long::sum);
+        for (Booking stay : bookingRepository.findStaysOverlapping(from, end)) {
+            // Chỉ phân bổ các đêm đã đặt thuộc thời gian lưu trú, không tính đêm trả phòng.
+            LocalDate first = stay.getCheckInDate().isBefore(from) ? from : stay.getCheckInDate();
+            LocalDate last = stay.getCheckOutDate().isAfter(end) ? end : stay.getCheckOutDate();
+            if (stay.getActualCheckInDate() != null && stay.getActualCheckInDate().isAfter(first)) {
+                first = stay.getActualCheckInDate();
+            }
+            if (stay.getActualCheckOutDate() != null && stay.getActualCheckOutDate().isBefore(last)) {
+                last = stay.getActualCheckOutDate();
+            }
+            for (BookingItem item : stay.getItems()) {
+                if (item.isDeleted()) continue;
+                for (LocalDate date = first; date.isBefore(last); date = date.plusDays(1)) {
+                    ledger.get(date).rooms.add(1, item.getNightlyRate());
+                    if (!date.isBefore(start)) {
+                        current.byType.computeIfAbsent(item.getRoomTypeId(), ignored -> new Rooms())
+                                .add(1, item.getNightlyRate());
+                    }
+                }
             }
         }
 
-        List<RoomType> roomTypes = roomTypeRepository.findAllByDeletedFalse();
-        List<Object[]> raw = roomTypes.stream()
-                .map(rt -> {
-                    BigDecimal revenue = revenueByRoomType.getOrDefault(rt.getRoomTypeId(), BigDecimal.ZERO);
-                    long nights = nightsByRoomType.getOrDefault(rt.getRoomTypeId(), 0L);
-                    return new Object[]{rt, revenue, nights};
-                })
-                .filter(arr -> ((BigDecimal) arr[1]).compareTo(BigDecimal.ZERO) > 0 || (long) arr[2] > 0)
-                .sorted(Comparator.comparing(arr -> (BigDecimal) arr[1], Comparator.reverseOrder()))
-                .collect(Collectors.toList());
+        Instant until = end.atStartOfDay(ZONE).toInstant();
+        for (BookingCharge charge : chargeRepository.findStayExtras(from.atStartOfDay(ZONE).toInstant(), until)) {
+            Day day = ledger.get(charge.getCreatedAt().atZone(ZONE).toLocalDate());
+            day.extras = day.extras.add(charge.getAmount());
+        }
+        // Dòng tiền độc lập với ngày lưu trú. Truy vấn ca thu ngân bao gồm cả mốc cuối.
+        for (Payment payment : paymentRepository.findShiftPayments(start.atStartOfDay(ZONE).toInstant(), until, null)) {
+            if (!payment.getCreatedAt().isBefore(until)) continue;
+            Day day = ledger.get(payment.getCreatedAt().atZone(ZONE).toLocalDate());
+            BigDecimal amount = payment.getAmount();
+            day.netPayments = day.netPayments.add(payment.getPaymentType() == PaymentType.REFUND ? amount.negate() : amount);
+        }
 
-        BigDecimal grandTotal = raw.stream()
-                .map(arr -> (BigDecimal) arr[1])
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long active = roomRepository.countByActiveTrueAndDeletedFalse();
+        long maintenance = roomRepository.countByActiveTrueAndDeletedFalseAndStatus(RoomStatus.MAINTENANCE);
+        LocalDate today = end.minusDays(1);
+        for (var entry : ledger.entrySet()) {
+            LocalDate date = entry.getKey();
+            Day day = entry.getValue();
+            // Không suy ngược lịch sử bảo trì từ trạng thái hiện tại.
+            long capacity = date.equals(today) ? active - maintenance : active;
+            Period period = date.isBefore(start) ? previous : current;
+            period.rooms.add(day.rooms.nights, day.rooms.amount);
+            period.capacity += capacity;
+            period.extras = period.extras.add(day.extras);
+            period.netPayments = period.netPayments.add(day.netPayments);
+            if (period == current) {
+                current.daily.add(DailyRevenueResponse.builder()
+                        .date(date.toString()).roomsSold(day.rooms.nights).availableRooms(capacity)
+                        .roomRevenue(day.rooms.amount).serviceRevenue(day.extras)
+                        .revenue(day.rooms.amount.add(day.extras)).netPayments(day.netPayments)
+                        .occupancyRate(occupancy(day.rooms.nights, capacity)).build());
+            }
+        }
+    }
 
-        return raw.stream().map(arr -> {
-            RoomType rt = (RoomType) arr[0];
-            BigDecimal revenue = (BigDecimal) arr[1];
-            long nights = (long) arr[2];
-
-            double share = grandTotal.compareTo(BigDecimal.ZERO) == 0 ? 0.0
-                    : revenue.divide(grandTotal, 4, RoundingMode.HALF_UP).doubleValue() * 100.0;
-
+    private List<RoomTypeRevenueResponse> breakdown(Period period) {
+        if (period.byType.isEmpty()) return List.of();
+        Map<String, RoomType> types = new HashMap<>();
+        roomTypeRepository.findAllById(period.byType.keySet()).forEach(type -> types.put(type.getId(), type));
+        return period.byType.entrySet().stream().map(entry -> {
+            RoomType type = types.get(entry.getKey());
+            Rooms rooms = entry.getValue();
             return RoomTypeRevenueResponse.builder()
-                    .roomTypeId(rt.getRoomTypeId())
-                    .roomTypeCode(rt.getCode())
-                    .roomTypeName(rt.getName())
-                    .totalRevenue(revenue)
-                    .totalNightsSold(nights)
-                    .occupancyRate(round2(share))
+                    .roomTypeId(entry.getKey())
+                    .roomTypeCode(type == null ? null : type.getCode())
+                    .roomTypeName(type == null ? "Hạng phòng đã xóa" : type.getName())
+                    .totalRevenue(rooms.amount)
+                    .totalNightsSold(rooms.nights)
+                    .occupancyRate(period.rooms.amount.signum() == 0 ? 0 :
+                            rooms.amount.movePointRight(2).divide(period.rooms.amount, 2, RoundingMode.HALF_UP).doubleValue())
                     .build();
-        }).collect(Collectors.toList());
+        }).sorted(Comparator.comparing(RoomTypeRevenueResponse::getTotalRevenue).reversed()).toList();
     }
 
-    // =========================================================================
-    // PRIVATE HELPERS
-    // =========================================================================
-
-    private BigDecimal sumNetPaymentsInRange(List<Payment> payments, Instant from, Instant to) {
-        return payments.stream()
-                .filter(p -> p.getCreatedAt() != null
-                        && !p.getCreatedAt().isBefore(from)
-                        && p.getCreatedAt().isBefore(to))
-                .map(p -> PaymentType.REFUND.equals(p.getPaymentType())
-                        ? p.getAmount().negate()
-                        : p.getAmount())
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .max(BigDecimal.ZERO);
+    private static BigDecimal average(BigDecimal revenue, long nights) {
+        return nights == 0 ? BigDecimal.ZERO : revenue.divide(BigDecimal.valueOf(nights), 0, RoundingMode.HALF_UP);
     }
 
-    private long countRoomNightsInRange(List<Booking> bookings, LocalDate fromDate, LocalDate toDate) {
-        return bookings.stream()
-                .filter(b -> b.getCheckInDate() != null
-                        && b.getCheckOutDate() != null
-                        && b.getCheckInDate().isBefore(toDate)
-                        && b.getCheckOutDate().isAfter(fromDate))
-                .flatMap(b -> b.getItems().stream())
-                .filter(bi -> !bi.isDeleted())
-                .mapToLong(bi -> {
-                    LocalDate start = bi.getBooking().getCheckInDate().isBefore(fromDate)
-                            ? fromDate : bi.getBooking().getCheckInDate();
-                    LocalDate end = bi.getBooking().getCheckOutDate().isAfter(toDate)
-                            ? toDate : bi.getBooking().getCheckOutDate();
-                    return Math.max(0, ChronoUnit.DAYS.between(start, end));
-                })
-                .sum();
+    private static double occupancy(long nights, long capacity) {
+        return capacity == 0 ? 0 : Math.min(100, 100.0 * nights / capacity);
     }
 
-    private Double calcGrowthPercent(BigDecimal prev, BigDecimal current) {
-        if (prev == null || prev.compareTo(BigDecimal.ZERO) == 0) return null;
-        return current.subtract(prev)
-                .divide(prev, 4, RoundingMode.HALF_UP)
-                .doubleValue() * 100.0;
+    private static class Rooms {
+        long nights;
+        BigDecimal amount = BigDecimal.ZERO;
+
+        void add(long count, BigDecimal revenue) {
+            nights += count;
+            amount = amount.add(revenue);
+        }
     }
 
-    private double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
+    private static class Day {
+        final Rooms rooms = new Rooms();
+        BigDecimal extras = BigDecimal.ZERO;
+        BigDecimal netPayments = BigDecimal.ZERO;
+    }
+
+    private static class Period extends Day {
+        long capacity;
+        final Map<String, Rooms> byType = new HashMap<>();
+        final List<DailyRevenueResponse> daily = new ArrayList<>();
+
+        BigDecimal revenue() { return rooms.amount.add(extras); }
+        double occupancy() { return ReportService.occupancy(rooms.nights, capacity); }
     }
 }

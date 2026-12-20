@@ -2,7 +2,6 @@ package com.hotelhub.booking.service;
 
 import com.hotelhub.assistant.exception.AssistantErrorCode;
 import com.hotelhub.assistant.repository.AssistantBookingDraftRepository;
-import com.hotelhub.billing.dto.request.PaymentCreateRequest;
 import com.hotelhub.billing.enums.PaymentMethod;
 import com.hotelhub.billing.enums.PaymentType;
 import com.hotelhub.billing.repository.PaymentRepository;
@@ -167,6 +166,10 @@ public class BookingServiceImpl implements BookingService {
         PaymentMethod resolvedMethod = request.getPaymentMethod() != null
                 ? request.getPaymentMethod()
                 : (request.isPayDepositOnline() ? PaymentMethod.VN_PAY : PaymentMethod.CASH);
+        if (resolvedMethod == PaymentMethod.BANK_TRANSFER) {
+            throw new BusinessException(com.hotelhub.common.exception.CommonErrorCode.INVALID_REQUEST,
+                    "Chuyển khoản tại quầy chỉ áp dụng khi trả phòng.");
+        }
 
         return executeLockedCreateBooking(
                 guest,
@@ -824,6 +827,7 @@ public class BookingServiceImpl implements BookingService {
                 }
 
                 booking.setStatus(BookingStatus.CHECKED_IN);
+                booking.setActualCheckInDate(LocalDate.now(CheckInPolicy.ZONE));
                 Booking updatedBooking = bookingRepository.save(booking);
 
                 List<String> assignedRoomIds = booking.getItems().stream()
@@ -872,22 +876,19 @@ public class BookingServiceImpl implements BookingService {
         if (booking.getStatus() == BookingStatus.CHECKED_OUT) {
             return enrichBookingDetail(booking);
         }
-        List<String> roomIds = requireReadyForCheckout(booking);
+        List<String> roomIds = prepareCheckout(booking, request.getMinibarByRoom());
 
         if (request.getDamageSurcharge() != null && request.getDamageSurcharge().compareTo(BigDecimal.ZERO) > 0) {
             log.warn("[BookingService] Phát hiện phụ phí phát sinh {} chưa được thanh toán qua hóa đơn!", request.getDamageSurcharge());
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
 
-        boolean settled = billingService.isBookingSettled(bookingId);
-        if (!settled && request.getSettlement() != null) {
-            var settlement = request.getSettlement();
-            billingService.processPayment(new PaymentCreateRequest(
-                    booking.getBookingCode(), settlement.method(), settlement.amount(),
-                    PaymentType.SETTLEMENT, request.getNote()));
-            settled = billingService.isBookingSettled(bookingId);
+        boolean paidInFull = billingService.isBookingPaidInFull(bookingId);
+        if (!paidInFull && request.getSettlement() != null) {
+            billingService.settleAtCheckout(booking, request.getSettlement(), request.getNote());
+            paidInFull = billingService.isBookingPaidInFull(bookingId);
         }
-        if (!settled) {
+        if (!paidInFull) {
             log.warn("[BookingService] Đơn đặt phòng {} chưa thanh toán đủ số dư, từ chối Check-out!", booking.getBookingCode());
             throw new BusinessException(BookingErrorCode.BOOKING_NOT_SETTLED);
         }
@@ -900,6 +901,7 @@ public class BookingServiceImpl implements BookingService {
         }
 
         booking.setStatus(BookingStatus.CHECKED_OUT);
+        booking.setActualCheckOutDate(LocalDate.now(CheckInPolicy.ZONE));
         Booking updatedBooking = bookingRepository.save(booking);
 
         guestService.incrementTotalStays(booking.getGuestId());
@@ -927,8 +929,8 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
-    public void validateCheckoutForSettlement(String bookingId) {
-        requireReadyForCheckout(lockBookingForCheckout(bookingId));
+    public void prepareCheckoutForSettlement(String bookingId, Map<String, Map<String, Integer>> minibarByRoom) {
+        prepareCheckout(lockBookingForCheckout(bookingId), minibarByRoom);
     }
 
     private Booking lockBookingForCheckout(String bookingId) {
@@ -936,10 +938,16 @@ public class BookingServiceImpl implements BookingService {
                 .orElseThrow(() -> new BusinessException(BookingErrorCode.BOOKING_NOT_FOUND));
     }
 
-    private List<String> requireReadyForCheckout(Booking booking) {
+    private List<String> prepareCheckout(Booking booking, Map<String, Map<String, Integer>> minibarByRoom) {
         stateValidator.validateTransition(booking.getStatus(), BookingStatus.CHECKED_OUT);
-        List<String> roomIds = booking.getItems().stream().map(BookingItem::getRoomId).toList();
-        housekeepingService.requireMinibarPosted(booking.getId(), roomIds);
+        List<String> roomIds = booking.getItems().stream().filter(item -> !item.isDeleted())
+                .map(BookingItem::getRoomId).distinct().toList();
+        if (minibarByRoom != null) {
+            housekeepingService.recordGuestMinibar(booking, roomIds, minibarByRoom);
+        } else {
+            // Giao dịch VNPAY đã ghi phí khi tạo liên kết hoặc đã đối chiếu trước đó.
+            housekeepingService.requireMinibarPosted(booking.getId(), roomIds);
+        }
         return roomIds;
     }
 

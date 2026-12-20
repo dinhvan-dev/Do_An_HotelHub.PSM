@@ -18,12 +18,16 @@ public class DailyRevenueResponse {
     /** Ngày theo chuẩn ISO-8601 (YYYY-MM-DD) */
     private String date;
 
-    /** Tổng doanh thu thực thu trong ngày (từ bảng payments) */
+    /** Doanh thu phát sinh trong ngày. */
     private BigDecimal revenue;
+    private BigDecimal roomRevenue;
+    private BigDecimal serviceRevenue;
+    private BigDecimal netPayments;
+    private long availableRooms;
 
     /** Tỷ lệ lấp đầy phòng trong ngày (%) */
     private double occupancyRate;
 
-    /** Số phòng đã bán (checked-in hoặc confirmed) trong ngày */
+    /** Số đêm phòng đã sử dụng trong ngày. */
     private long roomsSold;
 }

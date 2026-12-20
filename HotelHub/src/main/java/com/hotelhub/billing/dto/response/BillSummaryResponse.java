@@ -1,6 +1,5 @@
 package com.hotelhub.billing.dto.response;
 
-import com.hotelhub.billing.enums.PaymentStatus;
 import com.hotelhub.booking.domain.BookingStatus;
 import lombok.*;
 
@@ -34,6 +33,7 @@ public class BillSummaryResponse {
     private BigDecimal totalRefunds;
     private BigDecimal totalPaid;
     private BigDecimal balance;
-    private boolean settled;        // Đã thanh toán hết chưa? (true nếu balance <= 0)
+    private boolean pendingVnPaySettlement;
+    private boolean settled;        // Đã trả phòng và không còn dư nợ.
 
 }
