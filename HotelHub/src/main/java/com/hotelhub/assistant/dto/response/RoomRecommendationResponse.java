@@ -29,4 +29,6 @@ public class RoomRecommendationResponse {
     private LocalDate checkOutDate;
     private int adults;
     private int children;
+    private String bedConfiguration;
+    private Double sizeM2;
 }

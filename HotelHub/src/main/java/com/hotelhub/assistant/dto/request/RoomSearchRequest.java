@@ -1,5 +1,6 @@
 package com.hotelhub.assistant.dto.request;
 
+import com.hotelhub.assistant.domain.BedPreference;
 import com.hotelhub.property.domain.RoomViewType;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -21,4 +22,10 @@ public class RoomSearchRequest {
     private BigDecimal maxPricePerNight;
     private String roomCategoryId;
     private RoomViewType viewType;
+    private BedPreference bed;
+
+    public RoomSearchRequest(LocalDate checkInDate, LocalDate checkOutDate, Integer adults, Integer children,
+                             BigDecimal maxPricePerNight, String roomCategoryId, RoomViewType viewType) {
+        this(checkInDate, checkOutDate, adults, children, maxPricePerNight, roomCategoryId, viewType, null);
+    }
 }

@@ -32,6 +32,8 @@ public class AiStructuredResponse {
                     "maxPricePerNight": {"type": "number", "minimum": 0},
                     "roomCategoryId": {"type": "string"},
                     "viewType": {"type": "string", "enum": ["OCEAN","CITY","GARDEN","POOL","MOUNTAIN","COURTYARD"]},
+                    "bed": {"type": "string", "enum": ["SINGLE", "DOUBLE"]},
+                    "clearBed": {"type": "boolean"},
                     "selectedRoomTypeId": {"type": "string"},
                     "clearFields": {"type":"array","items":{"type":"string","enum":["CHECK_IN_DATE","CHECK_OUT_DATE","ADULTS","CHILDREN"]},"maxItems":4},
                     "reset": {"type": "boolean"},

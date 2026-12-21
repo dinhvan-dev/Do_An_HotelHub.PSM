@@ -53,10 +53,21 @@ public class AssistantOrchestrator {
                     List.of(), List.of(), List.of(), List.of());
             return saveResponse(owner, conversationId, message, context, context.search(), clarification);
         }
-        var model = shortcut.or(() -> {
+        var model = shortcut;
+        if (shortcut.isEmpty()) {
             String systemPrompt = prompts.currentSystemPrompt() + memory.describe(context.search());
-            return validator.validate(ai.chat(systemPrompt, context.history(), AssistantTextPrivacy.redact(message), session));
-        });
+            try {
+                model = validator.validate(ai.chat(systemPrompt, context.history(), AssistantTextPrivacy.redact(message), session));
+            } catch (BusinessException failure) {
+                var code = failure.getErrorCode();
+                if (Thread.currentThread().isInterrupted() || (code != AssistantErrorCode.AI_TIMEOUT
+                        && code != AssistantErrorCode.AI_BUSY && code != AssistantErrorCode.AI_UNAVAILABLE
+                        && code != AssistantErrorCode.AI_DAILY_QUOTA)) throw failure;
+                // A cancelled provider task may still be finishing. Never replay its tools or merge partial criteria.
+                var response = assembler.offline(conversationId, context.search());
+                return saveResponse(owner, conversationId, message, context, context.search(), response);
+            }
+        }
         var applied = session.lastAppliedSearch();
         var observed = applied == null ? RoomSearchMemory.EMPTY : RoomSearchMemory.from(applied, null);
         var update = model.map(AiStructuredResponse::getSearchUpdate).orElse(null);
@@ -67,7 +78,8 @@ public class AssistantOrchestrator {
             state = new RoomSearchMemory(observed.checkInDate(), observed.checkOutDate(), observed.adults(), observed.children(),
                     inherited(false, observed.maxPricePerNight(), state.maxPricePerNight()),
                     inherited(false, observed.roomCategoryId(), state.roomCategoryId()),
-                    inherited(false, observed.viewType(), state.viewType()), state.selectedRoomTypeId());
+                    inherited(false, observed.viewType(), state.viewType()), state.selectedRoomTypeId(),
+                    inherited(false, observed.bed(), state.bed()));
         }
         var missing = state.missingFields();
         boolean searchRequested = applied != null || model.filter(value -> value.getIntent() == ChatIntent.SEARCH_ROOM
@@ -82,7 +94,21 @@ public class AssistantOrchestrator {
                 model = Optional.of(new AiStructuredResponse(ChatIntent.SEARCH_ROOM, missing, update));
             }
         }
-        return saveResponse(owner, conversationId, message, context, state, assembler.assemble(conversationId, model, session));
+        return saveResponse(owner, conversationId, message, context, state, withFilters(assembler.assemble(conversationId, model, session), state));
+    }
+
+    private ChatResponse withFilters(ChatResponse reply, RoomSearchMemory state) {
+        if (reply.getIntent() == ChatIntent.SEARCH_ROOM && reply.getMissingFields().isEmpty()
+                && state.missingFields().isEmpty()) {
+            var suggestions = new java.util.ArrayList<String>();
+            if (state.maxPricePerNight() != null) suggestions.add("Bỏ giới hạn giá");
+            if (state.viewType() != null) suggestions.add("Mọi hướng phòng");
+            if (state.bed() != null) suggestions.add("Mọi loại giường");
+            if (state.roomCategoryId() != null) suggestions.add("Mọi hạng phòng");
+            suggestions.add("Tìm lại từ đầu");
+            reply.setSuggestedQuestions(suggestions);
+        }
+        return reply;
     }
 
     private ChatResponse saveResponse(String owner, String conversationId, String message, ChatMemoryService.Context context,
@@ -111,7 +137,8 @@ public class AssistantOrchestrator {
                 update.getMaxPricePerNight() != null ? update.getMaxPricePerNight()
                         : inherited(update.isClearBudget(), base.maxPricePerNight(), tool.maxPricePerNight()),
                 category, update.getViewType() != null ? update.getViewType()
-                        : inherited(update.isClearView(), base.viewType(), tool.viewType()), selection)
+                        : inherited(update.isClearView(), base.viewType(), tool.viewType()), selection,
+                update.getBed() != null ? update.getBed() : inherited(update.isClearBed(), base.bed(), tool.bed()))
                 .withoutExpiredDates(ChatMemoryService.today());
     }
 

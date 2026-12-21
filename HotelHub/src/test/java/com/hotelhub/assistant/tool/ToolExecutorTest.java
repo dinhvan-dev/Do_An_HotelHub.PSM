@@ -138,11 +138,12 @@ class ToolExecutorTest {
     void retainsTypedBudgetAndViewThroughTheActualSpringCallback() throws IOException {
         when(booking.checkAvailability(arrival, departure, null)).thenReturn(List.of());
         var session = executor(6).newSession();
-        String filters = validSearch().replace("}", ",\"maxPricePerNight\":1300000.50,\"viewType\":\"OCEAN\"}");
+        String filters = validSearch().replace("}", ",\"maxPricePerNight\":1300000.50,\"viewType\":\"OCEAN\",\"bed\":\"SINGLE\"}");
 
         assertThat(result(tool(session, "searchAvailableRooms"), filters).path("status").asText()).isEqualTo("EMPTY");
         assertThat(session.lastAppliedSearch().getMaxPricePerNight()).isEqualByComparingTo("1300000.50");
         assertThat(session.lastAppliedSearch().getViewType().name()).isEqualTo("OCEAN");
+        assertThat(session.lastAppliedSearch().getBed().name()).isEqualTo("SINGLE");
     }
 
     @Test

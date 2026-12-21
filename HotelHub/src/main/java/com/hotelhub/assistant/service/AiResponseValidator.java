@@ -1,5 +1,6 @@
 package com.hotelhub.assistant.service;
 
+import com.hotelhub.assistant.domain.BedPreference;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,7 +29,7 @@ public class AiResponseValidator {
             Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
     private static final Set<String> UPDATE_FIELDS = Set.of("checkInDate", "checkOutDate", "adults", "children",
             "maxPricePerNight", "roomCategoryId", "viewType", "selectedRoomTypeId", "clearFields", "reset", "clearBudget",
-            "clearCategory", "clearView", "clearSelection");
+            "bed", "clearBed", "clearCategory", "clearView", "clearSelection");
     private final ObjectReader reader;
 
     public AiResponseValidator(ObjectMapper mapper) {
@@ -67,13 +68,15 @@ public class AiResponseValidator {
         if (!node.isObject() || !UPDATE_FIELDS.containsAll(node.properties().stream().map(Map.Entry::getKey).toList())) {
             throw new IllegalArgumentException("Invalid search update");
         }
+        String bed = readText(node, "bed", 10);
         String view = readText(node, "viewType", 16);
         return new RoomSearchUpdate(readDate(node, "checkInDate"), readDate(node, "checkOutDate"),
                 readCount(node, "adults", 1, 10), readCount(node, "children", 0, 6), readBudget(node),
                 readText(node, "roomCategoryId", 128), view == null ? null : RoomViewType.valueOf(view),
                 readText(node, "selectedRoomTypeId", 128), readFields(node.get("clearFields")),
                 readFlag(node, "reset"), readFlag(node, "clearBudget"),
-                readFlag(node, "clearCategory"), readFlag(node, "clearView"), readFlag(node, "clearSelection"));
+                readFlag(node, "clearCategory"), readFlag(node, "clearView"), readFlag(node, "clearSelection"),
+                bed == null ? null : BedPreference.valueOf(bed), readFlag(node, "clearBed"));
     }
 
     private List<ChatMissingField> readFields(JsonNode node) {

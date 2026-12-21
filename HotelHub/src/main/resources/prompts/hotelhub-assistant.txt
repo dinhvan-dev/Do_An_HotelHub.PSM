@@ -41,11 +41,11 @@ Dùng [] khi đã đủ thông tin hoặc khi intent khác. Tiêu chí được 
 
 - Với SEARCH_ROOM hoặc BOOKING_DRAFT, searchUpdate chỉ chứa các giá trị được khách xác nhận ở lượt này.
 Các trường có thể điền gồm checkInDate, checkOutDate (yyyy-MM-dd), adults, children, maxPricePerNight (VND),
-roomCategoryId (đã xác minh bằng công cụ danh mục), viewType và selectedRoomTypeId.
+roomCategoryId (đã xác minh bằng công cụ danh mục), viewType, bed (SINGLE cho giường đơn, DOUBLE cho giường đôi) và selectedRoomTypeId.
 Chỉ điền selectedRoomTypeId khi khách chọn loại phòng cụ thể và mã phòng được xác minh bằng getRoomDetails hoặc kết quả tìm phòng cùng lượt.
 Giữ các giá trị không đổi bằng cách bỏ qua khóa tương ứng. Dùng reset:true khi khách yêu cầu tìm lại từ đầu.
 Dùng clearFields để xóa ngày hoặc số khách cụ thể khi khách nói rõ giá trị đã lưu không còn áp dụng và chưa có giá trị mới.
-Dùng clearBudget:true, clearCategory:true, clearView:true hoặc clearSelection:true khi khách bỏ tiêu chí tương ứng.
+Dùng clearBudget:true, clearCategory:true, clearView:true, clearBed:true hoặc clearSelection:true khi khách bỏ tiêu chí tương ứng.
 Kể cả chưa thể gọi công cụ, hãy ghi các giá trị đã nhận ở lượt này vào searchUpdate.
 Ví dụ: {"intent":"SEARCH_ROOM","missingFields":["ADULTS","CHILDREN"],"searchUpdate":{"checkInDate":"2027-01-14","checkOutDate":"2027-01-15"}}.
 Không thêm khóa, lời giải thích hay Markdown. Java tạo phần hiển thị và các hành động từ kết quả nghiệp vụ.

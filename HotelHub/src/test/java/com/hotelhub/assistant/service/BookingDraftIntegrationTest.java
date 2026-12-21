@@ -80,6 +80,7 @@ class BookingDraftIntegrationTest {
     @Autowired GuestWalletRepository wallets;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
+    @Autowired ChatMemoryService chatMemory;
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
     @Autowired GuestRepository guests;
@@ -106,6 +107,7 @@ class BookingDraftIntegrationTest {
     @AfterEach
     void removeOnlyIsolatedTestData() {
         for (String owner : owners) {
+            chatMemory.list(owner, 0).forEach(c -> chatMemory.delete(owner, c.getId()));
             jdbc.update("DELETE FROM assistant_booking_drafts WHERE owner_id = ?", owner);
             jdbc.update("DELETE FROM wallet_transactions WHERE user_id = ?", owner);
             jdbc.update("DELETE FROM guest_wallets WHERE user_id = ?", owner);
@@ -123,6 +125,43 @@ class BookingDraftIntegrationTest {
         users.deleteAllById(webUsers);
         if (roomId != null) rooms.deleteById(roomId);
         if (roomType != null) roomTypes.deleteById(roomType.getId());
+    }
+
+    @Test
+    void guestCanFollowNaturalSearchThroughClarificationToDraftWithoutBooking() throws Exception {
+        var customer = webUser(Role.GUEST);
+        String token = bearer(customer);
+        String chat = "/api/v1/assistant/chat";
+        String draftsUrl = "/api/v1/assistant/booking-drafts";
+        var format = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu");
+        String text = "Còn phòng nào cho 2 người lớn từ %s đến %s, giá dưới 3 triệu mỗi đêm?"
+                .formatted(format.format(checkIn), format.format(checkOut));
+        var first = mvc.perform(post(chat).header(AUTHORIZATION, token).contentType(APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(java.util.Map.of("message", text))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.missingFields[0]").value("CHILDREN"))
+                .andReturn().getResponse();
+        var conversation = json.readTree(first.getContentAsByteArray()).at("/data/conversationId").asText();
+        var next = mvc.perform(post(chat).header(AUTHORIZATION, token).contentType(APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(java.util.Map.of("conversationId", conversation, "message", "Không có trẻ em"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.actions[0].type").value("PREPARE_BOOKING_DRAFT"))
+                .andReturn().getResponse();
+        var data = json.readTree(next.getContentAsByteArray()).get("data");
+        for (var card : data.get("rooms")) {
+            assertThat(card.get("name").asText()).doesNotStartWith("Phòng mẫu ");
+            assertThat(card.get("availableRoomsCount").asInt()).isPositive();
+            assertThat(card.get("basePricePerNight").decimalValue()).isLessThan(BigDecimal.valueOf(3000000));
+        }
+        var payload = data.at("/actions/0/payload");
+        var created = mvc.perform(post(draftsUrl).header(AUTHORIZATION, token).contentType(APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString()).content(json.writeValueAsBytes(payload)))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var draftId = json.readTree(created.getContentAsByteArray()).at("/data/draftId").asText();
+        mvc.perform(get(draftsUrl + "/" + draftId).header(AUTHORIZATION, token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.roomTypeId").value(payload.get("roomTypeId").asText()))
+                .andExpect(jsonPath("$.data.checkInDate").value(checkIn.toString()))
+                .andExpect(jsonPath("$.data.checkOutDate").value(checkOut.toString()))
+                .andExpect(jsonPath("$.data.adults").value(2)).andExpect(jsonPath("$.data.children").value(0));
+        assertThat(countBookings(customer.getId())).isZero();
     }
 
     @Test

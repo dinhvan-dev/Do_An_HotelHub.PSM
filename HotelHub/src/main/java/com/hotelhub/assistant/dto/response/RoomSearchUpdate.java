@@ -1,5 +1,6 @@
 package com.hotelhub.assistant.dto.response;
 
+import com.hotelhub.assistant.domain.BedPreference;
 import com.hotelhub.assistant.domain.ChatMissingField;
 import com.hotelhub.property.domain.RoomViewType;
 import lombok.Value;
@@ -24,4 +25,6 @@ public class RoomSearchUpdate {
     boolean clearCategory;
     boolean clearView;
     boolean clearSelection;
+    BedPreference bed;
+    boolean clearBed;
 }

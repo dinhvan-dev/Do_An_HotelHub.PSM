@@ -67,7 +67,10 @@ public class GeminiAiClient implements AiClient {
         }
 
         try {
-            return task.get(properties.requestTimeout().toNanos(), TimeUnit.NANOSECONDS);
+            String answer = task.get(properties.requestTimeout().toNanos(), TimeUnit.NANOSECONDS);
+            log.info("Assistant Gemini completed callId={} durationMs={} toolStarted={}", callId,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), session.hasToolCalls());
+            return answer;
         } catch (TimeoutException e) {
             task.cancel(true);
             throw failure(callId, started, AssistantErrorCode.AI_TIMEOUT, "deadline", null);

@@ -27,11 +27,12 @@ class AiResponseValidatorTest {
     void acceptsPartialSearchCriteriaAndExplicitRemoval() {
         var result = validator.validate("""
                 {"intent":"SEARCH_ROOM","missingFields":["CHILDREN"],
-                 "searchUpdate":{"adults":2,"clearBudget":true,"clearFields":["CHILDREN"]}}
+                 "searchUpdate":{"adults":2,"clearBudget":true,"bed":"DOUBLE","clearFields":["CHILDREN"]}}
                 """).orElseThrow();
         assertThat(result.getSearchUpdate().getAdults()).isEqualTo(2);
         assertThat(result.getSearchUpdate().getClearFields()).containsExactly(ChatMissingField.CHILDREN);
         assertThat(result.getSearchUpdate().isClearBudget()).isTrue();
+        assertThat(result.getSearchUpdate().getBed().name()).isEqualTo("DOUBLE");
     }
 
     @Test

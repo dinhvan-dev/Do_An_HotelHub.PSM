@@ -1,5 +1,6 @@
 package com.hotelhub.assistant.tool;
 
+import com.hotelhub.assistant.domain.BedPreference;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadConstraints;
@@ -218,9 +219,10 @@ public class ToolExecutor {
                 @ToolParam(description = "Số trẻ em trong một phòng, 0 nếu khách xác nhận không có") Integer children,
                 @ToolParam(required = false, description = "Ngân sách tối đa mỗi phòng mỗi đêm bằng VND") BigDecimal maxPricePerNight,
                 @ToolParam(required = false, description = "ID hạng phòng đang kinh doanh từ danh mục") String roomCategoryId,
-                @ToolParam(required = false, description = "Hướng nhìn của loại phòng: OCEAN, CITY, GARDEN, POOL, MOUNTAIN, COURTYARD") String viewType) {
+                @ToolParam(required = false, description = "Hướng nhìn của loại phòng: OCEAN, CITY, GARDEN, POOL, MOUNTAIN, COURTYARD") String viewType,
+                @ToolParam(required = false, description = "Loại giường SINGLE (đơn) hoặc DOUBLE (đôi)") String bed) {
             return executeSearch(() -> new RoomSearchRequest(parseDate(checkInDate), parseDate(checkOutDate), adults,
-                    children, maxPricePerNight, roomCategoryId, parseView(viewType)));
+                    children, maxPricePerNight, roomCategoryId, parseView(viewType), parseBed(bed)));
         }
 
         private Result<List<RoomRecommendationResponse>> executeSearch(Supplier<RoomSearchRequest> input) {
@@ -342,6 +344,15 @@ public class ToolExecutor {
         try {
             return LocalDate.parse(value);
         } catch (DateTimeParseException e) {
+            throw new BusinessException(AssistantErrorCode.INVALID_SEARCH);
+        }
+    }
+
+    private static BedPreference parseBed(String value) {
+        if (value == null) return null;
+        try {
+            return BedPreference.valueOf(value.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
             throw new BusinessException(AssistantErrorCode.INVALID_SEARCH);
         }
     }

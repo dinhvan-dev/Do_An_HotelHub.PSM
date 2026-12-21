@@ -10,9 +10,17 @@ import com.hotelhub.property.service.RoomTypeService;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Component
 public class RoomDetailTool {
+    // The HH100 seed is active in some databases. Keep it out of guest recommendations.
+    private static final Pattern SAMPLE_CODE = Pattern.compile("HH100-T[0-9]{3}", Pattern.CASE_INSENSITIVE);
+
+    static boolean isSample(String code) {
+        return code != null && SAMPLE_CODE.matcher(code.strip()).matches();
+    }
+
     private final RoomTypeService types;
     private final RoomCategoryService categories;
 
@@ -23,7 +31,8 @@ public class RoomDetailTool {
 
     public CatalogPage<RoomTypeResponse> listTypes(String categoryId, Integer page) {
         int pageNumber = normalizePage(page);
-        return page(types.getActiveRoomTypes(activeCategoryId(categoryId)), pageNumber, 20);
+        return page(types.getActiveRoomTypes(activeCategoryId(categoryId)).stream()
+                .filter(type -> !isSample(type.code())).toList(), pageNumber, 20);
     }
 
     public CatalogPage<RoomCategoryResponse> listCategories(Integer page) {
@@ -41,7 +50,7 @@ public class RoomDetailTool {
             }
             throw e;
         }
-        if (!type.active() || (type.roomCategoryId() != null && !isActiveCategory(type.roomCategoryId()))) {
+        if (isSample(type.code()) || !type.active() || (type.roomCategoryId() != null && !isActiveCategory(type.roomCategoryId()))) {
             throw new BusinessException(AssistantErrorCode.ROOM_TYPE_NOT_FOUND);
         }
         return type;

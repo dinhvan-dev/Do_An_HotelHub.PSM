@@ -11,7 +11,13 @@ import java.util.List;
 
 public record RoomSearchMemory(LocalDate checkInDate, LocalDate checkOutDate, Integer adults, Integer children,
                                BigDecimal maxPricePerNight, String roomCategoryId, RoomViewType viewType,
-                               String selectedRoomTypeId) {
+                               String selectedRoomTypeId, BedPreference bed) {
+    public RoomSearchMemory(LocalDate checkInDate, LocalDate checkOutDate, Integer adults, Integer children,
+                            BigDecimal maxPricePerNight, String roomCategoryId, RoomViewType viewType,
+                            String selectedRoomTypeId) {
+        this(checkInDate, checkOutDate, adults, children, maxPricePerNight, roomCategoryId, viewType, selectedRoomTypeId, null);
+    }
+
     public static final int MAX_STAY_NIGHTS = 30;
     public static final RoomSearchMemory EMPTY = new RoomSearchMemory(null, null, null, null, null, null, null, null);
 
@@ -22,11 +28,11 @@ public record RoomSearchMemory(LocalDate checkInDate, LocalDate checkOutDate, In
     public static RoomSearchMemory from(RoomSearchRequest request, String selection) {
         return new RoomSearchMemory(request.getCheckInDate(), request.getCheckOutDate(), request.getAdults(),
                 request.getChildren(), request.getMaxPricePerNight(), request.getRoomCategoryId(),
-                request.getViewType(), selection);
+                request.getViewType(), selection, request.getBed());
     }
 
     public RoomSearchRequest toRequest() {
-        return new RoomSearchRequest(checkInDate, checkOutDate, adults, children, maxPricePerNight, roomCategoryId, viewType);
+        return new RoomSearchRequest(checkInDate, checkOutDate, adults, children, maxPricePerNight, roomCategoryId, viewType, bed);
     }
 
     public RoomSearchMemory withoutExpiredDates(LocalDate today) {
@@ -34,7 +40,7 @@ public record RoomSearchMemory(LocalDate checkInDate, LocalDate checkOutDate, In
         boolean invalidCheckOut = checkOutDate != null && (!checkOutDate.isAfter(today) || (validCheckIn != null
                 && (!checkOutDate.isAfter(validCheckIn) || ChronoUnit.DAYS.between(validCheckIn, checkOutDate) > MAX_STAY_NIGHTS)));
         return new RoomSearchMemory(validCheckIn, invalidCheckOut ? null : checkOutDate,
-                adults, children, maxPricePerNight, roomCategoryId, viewType, selectedRoomTypeId);
+                adults, children, maxPricePerNight, roomCategoryId, viewType, selectedRoomTypeId, bed);
     }
 
     public List<ChatMissingField> missingFields() {

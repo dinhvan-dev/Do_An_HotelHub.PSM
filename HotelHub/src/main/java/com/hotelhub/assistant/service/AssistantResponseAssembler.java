@@ -1,6 +1,7 @@
 package com.hotelhub.assistant.service;
 
 import com.hotelhub.assistant.domain.ChatIntent;
+import com.hotelhub.assistant.domain.RoomSearchMemory;
 import com.hotelhub.assistant.domain.ChatMissingField;
 import com.hotelhub.assistant.dto.response.AiStructuredResponse;
 import com.hotelhub.assistant.dto.response.ChatResponse;
@@ -24,6 +25,17 @@ public class AssistantResponseAssembler {
         this.booking = booking;
     }
 
+    public ChatResponse offline(String conversationId, RoomSearchMemory state) {
+        var prompts = state.missingFields().isEmpty()
+                ? List.of("Tìm phòng trống", "Xem hạng phòng")
+                : List.of("Tìm phòng cho 2 người lớn", "Xem hạng phòng", "Giờ nhận và trả phòng");
+        String next = state.missingFields().isEmpty()
+                ? "Chọn “Tìm phòng trống” để kiểm tra lại theo tiêu chí trước đó."
+                : "Bạn có thể tìm trực tiếp, ví dụ “Ngày mai ở 2 đêm, chỉ 2 người lớn”.";
+        return new ChatResponse(conversationId, "AI tạm thời chưa phản hồi. Tôi chưa áp dụng yêu cầu vừa rồi. " + next,
+                ChatIntent.UNKNOWN, List.of(), List.of(), prompts, state.missingFields());
+    }
+
     public ChatResponse assemble(String conversationId, Optional<AiStructuredResponse> model, ToolExecutor.Session session) {
         var intent = model.map(AiStructuredResponse::getIntent).orElse(ChatIntent.UNKNOWN);
         var missing = model.map(AiStructuredResponse::getMissingFields).orElse(List.of());
@@ -41,10 +53,13 @@ public class AssistantResponseAssembler {
 
         var message = missing.isEmpty() ? messageFor(intent) : clarification(missing);
         var suggestions = switch (intent) {
-            case GENERAL_CHAT, UNKNOWN -> List.of("HotelHub có những loại phòng nào?", "Tôi muốn tìm phòng trống.");
+            case GENERAL_CHAT, UNKNOWN -> List.of("Resort có những loại phòng nào?", "Tôi muốn tìm phòng trống.");
             case ROOM_DETAIL, COMPARE_ROOMS -> List.of("Cho tôi xem danh mục loại phòng.");
             default -> List.<String>of();
         };
+        if (missing.contains(ChatMissingField.CHILDREN)) {
+            suggestions = List.of("Không có trẻ em", "1 trẻ em", "2 trẻ em");
+        }
         return new ChatResponse(conversationId, message, intent, List.of(), List.of(), suggestions, missing);
     }
 

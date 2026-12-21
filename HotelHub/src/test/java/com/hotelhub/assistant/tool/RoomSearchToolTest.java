@@ -32,6 +32,34 @@ class RoomSearchToolTest {
     private final LocalDate departure = arrival.plusDays(1);
 
     @Test
+    void filtersBedConfigurationBeforeTakingTheCheapestEight() {
+        var twin = room("twin", 3, 1, "100", RoomViewType.GARDEN);
+        twin.setBedConfiguration("2 giường đơn");
+        var king = room("king", 3, 2, "120", RoomViewType.GARDEN);
+        king.setBedConfiguration("1 King");
+        var rooms = new java.util.ArrayList<>(java.util.Collections.nCopies(8, twin));
+        rooms.add(king);
+        when(booking.checkAvailability(arrival, departure, null)).thenReturn(rooms);
+        var request = request(null);
+        request.setBed(com.hotelhub.assistant.domain.BedPreference.DOUBLE);
+        assertThat(search.search(request)).extracting(RoomRecommendationResponse::getBedConfiguration)
+                .containsExactly("1 King");
+    }
+
+    @Test
+    void excludesSampleInventoryFromBothCardsAndDrafts() {
+        var sample = room("seed", 3, 2, "100", RoomViewType.OCEAN);
+        sample.setRoomTypeCode("HH100-T040");
+        var real = room("real", 3, 4, "200", RoomViewType.OCEAN);
+        when(booking.checkAvailability(arrival, departure, null)).thenReturn(List.of(sample, real));
+        assertThat(search.search(request(null))).singleElement().satisfies(card -> {
+            assertThat(card.getRoomTypeId()).isEqualTo("real");
+            assertThat(card.getAvailableRoomsCount()).isEqualTo(4);
+        });
+        assertThat(search.findExact(request(null), "seed")).isEmpty();
+    }
+
+    @Test
     void usesCheckoutCapacityAndFiltersByAvailabilityBudgetAndView() {
         when(categories.getRoomCategoryById("family")).thenReturn(category(true));
         when(booking.checkAvailability(arrival, departure, "family")).thenReturn(List.of(

@@ -49,6 +49,7 @@ public class RoomSearchTool {
         validate(r);
         String categoryId = catalog.activeCategoryId(r.getRoomCategoryId());
         return bookingService.checkAvailability(r.getCheckInDate(),r.getCheckOutDate(),categoryId).stream()
+                .filter(x -> !RoomDetailTool.isSample(x.getRoomTypeCode()))
                 .filter(x -> x.getAvailableRoomsCount()!=null && x.getAvailableRoomsCount()>0)
                 .filter(x -> x.getMaxOccupancy()!=null
                         && r.getAdults()+r.getChildren()<=RoomType.totalGuestCapacity(
@@ -56,11 +57,13 @@ public class RoomSearchTool {
                 .filter(x -> x.getBasePrice()!=null && (r.getMaxPricePerNight()==null || x.getBasePrice().compareTo(r.getMaxPricePerNight())<=0))
                 // Chỉ dùng hướng nhìn của loại phòng; không cam kết hướng nhìn của phòng vật lý.
                 .filter(x -> r.getViewType()==null || r.getViewType()==x.getViewType())
-                .sorted(Comparator.comparing(RoomAvailabilityResponse::getBasePrice))
+                .filter(x -> r.getBed() == null || r.getBed().matches(x.getBedConfiguration()))
+                .sorted(Comparator.comparing(RoomAvailabilityResponse::getBasePrice)
+                        .thenComparing(RoomAvailabilityResponse::getRoomTypeId))
                 .map(x -> new RoomRecommendationResponse(x.getRoomTypeId(),x.getRoomTypeName(),x.getRoomCategoryName(),
                         x.getViewType()==null?null:x.getViewType().name(),x.getBasePrice(),x.getMaxOccupancy(),
                         x.getExtraAdultsAllowed(),x.getExtraChildrenAllowed(),x.getAvailableRoomsCount(),x.getCoverImageUrl(),
-                        x.getAmenities()==null? Set.of():Set.copyOf(x.getAmenities()),r.getCheckInDate(),r.getCheckOutDate(),r.getAdults(),r.getChildren()))
+                        x.getAmenities()==null? Set.of():Set.copyOf(x.getAmenities()),r.getCheckInDate(),r.getCheckOutDate(),r.getAdults(),r.getChildren(), x.getBedConfiguration(), x.getSizeM2()))
                 .toList();
     }
 }

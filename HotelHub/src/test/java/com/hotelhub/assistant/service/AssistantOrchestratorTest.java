@@ -78,7 +78,8 @@ class AssistantOrchestratorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Giờ nhận và trả phòng là mấy giờ?", "Giờ nhận phòng?", "Giờ trả phòng?"})
+    @ValueSource(strings = {"Giờ nhận và trả phòng là mấy giờ?", "Giờ nhận phòng?", "Giờ trả phòng?",
+            "Theo chính sách resort tôi cần trả phòng trước mấy giờ?", "Check-in từ mấy giờ ạ?"})
     void policySuggestionUsesConfiguredTextAndSavesTheNewConversationWithoutGemini(String question) {
         var policy = mock(HotelPolicyTool.class);
         when(policy.getPolicy()).thenReturn("Giờ nhận phòng theo chính sách hiện tại.");
@@ -254,6 +255,66 @@ class AssistantOrchestratorTest {
         assertThat(response.getActions()).isEmpty();
         verify(memory).saveTurn("owner", "conversation", 4L, message, response.getMessage(), state);
         verifyNoInteractions(ai, prompts, session);
+    }
+
+    @Test
+    void handlesNaturalSearchThenCompletesOnlyTheMissingField() {
+        var start = ChatMemoryService.today().plusDays(7);
+        var end = start.plusDays(2);
+        String message = "Còn phòng nào cho 2 người lớn từ %s đến %s, giá dưới 3 triệu mỗi đêm?"
+                .formatted(CHAT_DATE.format(start), CHAT_DATE.format(end));
+        when(tools.newSession()).thenReturn(session);
+        when(memory.context("owner", "conversation")).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
+        var reply = orchestrator.run("owner", "conversation", message);
+        assertThat(reply.getMissingFields()).containsExactly(ChatMissingField.CHILDREN);
+        assertThat(reply.getSuggestedQuestions()).contains("Không có trẻ em");
+        var state = new RoomSearchMemory(start, end, 2, null, BigDecimal.valueOf(2999999), null, null, null);
+        verify(memory).saveTurn("owner", "conversation", null, message, reply.getMessage(), state);
+        when(memory.context("owner", "conversation")).thenReturn(new ChatMemoryService.Context(List.of(), state, 2L));
+        orchestrator.run("owner", "conversation", "Không có trẻ em");
+        var request = ArgumentCaptor.forClass(RoomSearchRequest.class);
+        verify(session).searchWithMemory(request.capture());
+        assertThat(request.getValue().getCheckInDate()).isEqualTo(start);
+        assertThat(request.getValue().getCheckOutDate()).isEqualTo(end);
+        assertThat(request.getValue().getChildren()).isZero();
+        assertThat(request.getValue().getMaxPricePerNight()).isEqualByComparingTo("2999999");
+        verifyNoInteractions(ai, prompts);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1tr5", "1,5 triệu", "1.500.000 đồng"})
+    void acceptsLocalBudgetAndView(String amount) {
+        var search = VietnameseRoomSearch.parse("ngày mai ở 2 đêm, chỉ 2 người lớn, hướng biển, tối đa " + amount,
+                RoomSearchMemory.EMPTY).orElseThrow().getSearchUpdate();
+        assertThat(search.getCheckOutDate()).isEqualTo(ChatMemoryService.today().plusDays(3));
+        assertThat(search.getChildren()).isZero();
+        assertThat(search.getViewType().name()).isEqualTo("OCEAN");
+        assertThat(search.getMaxPricePerNight()).isEqualByComparingTo("1500000");
+    }
+
+    @Test
+    void doesNotDropNegationsOrUnknownRestrictions() {
+        for (String text : List.of("không muốn hướng biển", "2 người lớn 2 phòng", "cho 2 người có giường tầng",
+                "dưới 2 triệu cho cả kỳ nghỉ", "hướng biển hoặc hướng vườn")) {
+            assertThat(VietnameseRoomSearch.parse(text, RoomSearchMemory.EMPTY)).as(text).isEmpty();
+        }
+    }
+
+    @Test
+    void resolvesCategoryFromTheCurrentCatalogAndSavesOtherFilters() {
+        var categories = mock(RoomCategoryService.class);
+        var catalog = new RoomDetailTool(mock(RoomTypeService.class), categories);
+        var category = new RoomCategoryResponse("standard", null, "std", "Tiêu chuẩn", null, 1, null, true, 1, null, null);
+        when(categories.getActiveRoomCategories()).thenReturn(List.of(category));
+        when(tools.newSession()).thenReturn(localTools(mock(RoomSearchTool.class), catalog, mock(HotelPolicyTool.class)).newSession());
+        when(memory.context("owner", null)).thenReturn(new ChatMemoryService.Context(List.of(), RoomSearchMemory.EMPTY, null));
+        String question = "Tìm phòng tiêu chuẩn cho 2 người lớn, giường đôi";
+        var reply = orchestrator.run("owner", null, question);
+        assertThat(reply.getMissingFields()).contains(ChatMissingField.CHECK_IN_DATE);
+        verify(memory).saveTurn("owner", null, null, question, reply.getMessage(),
+                new RoomSearchMemory(null, null, 2, null, null, "standard", null, null,
+                        com.hotelhub.assistant.domain.BedPreference.DOUBLE));
+        verifyNoInteractions(ai);
     }
 
     @Test
@@ -469,6 +530,6 @@ class AssistantOrchestratorTest {
     private RoomRecommendationResponse room() {
         return new RoomRecommendationResponse("deluxe", "Deluxe", "Thượng hạng", "OCEAN",
                 new BigDecimal("1600000"), 2, 0, 0, 1, "/rooms/deluxe.webp", Set.of(),
-                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), 2, 0);
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), 2, 0, "1 King", 32.0);
     }
 }

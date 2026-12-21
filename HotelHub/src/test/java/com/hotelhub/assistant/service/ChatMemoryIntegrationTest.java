@@ -215,12 +215,61 @@ class ChatMemoryIntegrationTest {
     }
 
     @Test
-    void leavesNoEmptyConversationAfterAFailedFirstTurn() {
+    void completesDatesAndChildCountInSeparateMessages() {
+        String owner = newOwner();
+        var date = ChatMemoryService.today().plusDays(8);
+        var format = DateTimeFormatter.ofPattern("d/M/uuuu");
+        var first = assistant.chat(owner, new ChatRequest(null, "Tìm phòng cho 2 người lớn"));
+        String id = first.getConversationId();
+        assistant.chat(owner, new ChatRequest(id, "Trả phòng ngày " + format.format(date)));
+        var next = assistant.chat(owner, new ChatRequest(id, format.format(date.minusDays(2))));
+        assertThat(next.getMissingFields()).containsExactly(ChatMissingField.CHILDREN);
+        assistant.chat(owner, new ChatRequest(id, "0"));
+        var state = memory.context(owner, id).search();
+        assertThat(state.checkInDate()).isEqualTo(date.minusDays(2));
+        assertThat(state.checkOutDate()).isEqualTo(date);
+        assertThat(state.children()).isZero();
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void savesBedAndViewAcrossTurnsAndClearsOnlyTheRequestedFilter() {
+        var owner = newOwner();
+        var first = assistant.chat(owner, new ChatRequest(null, "Cho mình phòng có giường đôi hướng biển"));
+        String id = first.getConversationId();
+        assistant.chat(owner, new ChatRequest(id, "Ngày mai ở 3 ngày 2 đêm"));
+        var state = memory.context(owner, id).search();
+        assertThat(state.bed().name()).isEqualTo("DOUBLE");
+        assertThat(state.checkOutDate()).isEqualTo(ChatMemoryService.today().plusDays(3));
+        assistant.chat(owner, new ChatRequest(id, "Mọi loại giường"));
+        var changed = memory.context(owner, id).search();
+        assertThat(changed.bed()).isNull();
+        assertThat(changed.viewType().name()).isEqualTo("OCEAN");
+        assertThat(changed.checkInDate()).isEqualTo(state.checkInDate());
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void canContinueLocallyAfterProviderTimeout() {
         String owner = newOwner();
         when(ai.chat(anyString(), anyList(), anyString(), any()))
                 .thenThrow(new BusinessException(AssistantErrorCode.AI_TIMEOUT));
+        var answer = assistant.chat(owner, new ChatRequest(null, "Tin đầu"));
+        assertThat(answer.getSuggestedQuestions()).contains("Tìm phòng cho 2 người lớn");
+        assertThat(answer.getActions()).isEmpty();
+        String id = answer.getConversationId();
+        assistant.chat(owner, new ChatRequest(id, "Tìm phòng cho 2 người lớn"));
+        assertThat(memory.context(owner, id).search().adults()).isEqualTo(2);
+        assertThat(memory.history(owner, id, 0)).hasSize(4);
+    }
 
-        assertError(AssistantErrorCode.AI_TIMEOUT, () -> assistant.chat(owner, new ChatRequest(null, "Tin đầu")));
+    @Test
+    void leavesNoEmptyConversationAfterAFailedFirstTurn() {
+        String owner = newOwner();
+        when(ai.chat(anyString(), anyList(), anyString(), any()))
+                .thenThrow(new BusinessException(AssistantErrorCode.STORAGE_UNAVAILABLE));
+
+        assertError(AssistantErrorCode.STORAGE_UNAVAILABLE, () -> assistant.chat(owner, new ChatRequest(null, "Tin đầu")));
         assertThat(memory.list(owner, 0)).isEmpty();
     }
 
