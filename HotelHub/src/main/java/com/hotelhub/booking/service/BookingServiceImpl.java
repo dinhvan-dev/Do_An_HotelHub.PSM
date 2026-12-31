@@ -41,7 +41,6 @@ import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.RedissonMultiLock;
 import org.redisson.api.RBlockingQueue;
 import org.redisson.api.RDelayedQueue;
 import org.redisson.api.RLock;
@@ -69,6 +68,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import static com.hotelhub.booking.domain.BookingStatus.HOLD_STATUSES;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -95,10 +96,6 @@ public class BookingServiceImpl implements BookingService {
     private final AssistantBookingDraftRepository assistantDrafts;
 
     private record DraftConfirmation(String ownerId, String id, BigDecimal expectedTotal) {}
-
-    private static final List<BookingStatus> HOLD_STATUSES = List.of(
-            BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN
-    );
 
     // =========================================================================
     // 1. TẠO MỚI ĐƠN ĐẶT PHÒNG (KHÓA NGOÀI TRANSACTION BẰNG TRANSACTION_TEMPLATE)
@@ -357,7 +354,7 @@ public class BookingServiceImpl implements BookingService {
                                     "Không thể chọn trùng một số phòng nhiều lần trong cùng đơn đặt phòng"
                             );
                         }
-                        Room selectedRoom = roomRepository.findByIdAndDeletedFalse(requestedRoomId)
+                        Room selectedRoom = roomRepository.findByIdForUpdate(requestedRoomId)
                                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
 
                         if (!selectedRoom.isActive() || selectedRoom.getStatus() == RoomStatus.MAINTENANCE) {
@@ -764,7 +761,7 @@ public class BookingServiceImpl implements BookingService {
                 .map(roomId -> redissonClient.getLock("lock:room:" + roomId))
                 .toList();
 
-        RedissonMultiLock multiLock = new RedissonMultiLock(lockList.toArray(new RLock[0]));
+        RLock multiLock = redissonClient.getMultiLock(lockList.toArray(new RLock[0]));
 
         BookingDetailResponse detailResponse;
         BookingCheckedInEvent checkedInEvent;
@@ -805,9 +802,12 @@ public class BookingServiceImpl implements BookingService {
                         throw new BusinessException(BookingErrorCode.ROOM_NOT_AVAILABLE);
                     }
 
-                    Room room = roomRepository.findByIdAndDeletedFalse(roomId)
+                    Room room = roomRepository.findByIdForUpdate(roomId)
                             .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
 
+                    if (!room.isActive() || !room.getRoomType().isActive() || room.getRoomType().isDeleted()) {
+                        throw new BusinessException(BookingErrorCode.ROOM_NOT_AVAILABLE);
+                    }
                     if (!room.getRoomType().getRoomTypeId().equals(item.getRoomTypeId())) {
                         throw new BusinessException(PropertyErrorCode.CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED);
                     }

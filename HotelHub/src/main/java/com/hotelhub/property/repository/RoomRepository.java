@@ -32,15 +32,14 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
 
     // Eager fetch RoomType & RoomCategory khi tìm theo số phòng để mapper không bị Lazy Exception
     @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
-    Optional<Room> findByRoomNumberAndDeletedFalse(String roomNumber);
+    Optional<Room> findByRoomNumberIgnoreCaseAndDeletedFalse(String roomNumber);
 
     @EntityGraph(attributePaths = {"roomType", "resortZone"})
     List<Room> findAllByRoomIdInAndDeletedFalse(Collection<String> roomIds);
 
-    boolean existsByRoomNumberAndDeletedFalse(String roomNumber);
+    boolean existsByRoomNumberIgnoreCaseAndDeletedFalse(String roomNumber);
 
-    @Query("SELECT COUNT(r) > 0 FROM Room r WHERE r.roomNumber = :roomNumber AND r.roomId <> :id AND r.deleted = false")
-    boolean existsByRoomNumberAndIdNotAndDeletedFalse(@Param("roomNumber") String roomNumber, @Param("id") String id);
+    boolean existsByRoomNumberIgnoreCaseAndRoomIdNotAndDeletedFalse(String roomNumber, String id);
 
     @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.active = true AND r.deleted = false")
     Long countByRoomTypeIdAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId);
@@ -59,7 +58,9 @@ public interface RoomRepository extends JpaRepository<Room, String>, JpaSpecific
      * Sắp xếp tự nhiên theo Tầng -> Độ dài số phòng -> Số phòng
      */
     @EntityGraph(attributePaths = {"roomType", "roomType.roomCategory", "resortZone"})
-    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status AND r.active = true AND r.deleted = false ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
+    @Query("SELECT r FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.status = :status " +
+            "AND r.active = true AND r.deleted = false AND r.roomType.active = true AND r.roomType.deleted = false " +
+            "ORDER BY r.floor ASC, LENGTH(r.roomNumber) ASC, r.roomNumber ASC")
     List<Room> findByRoomTypeIdAndStatusAndActiveTrueAndDeletedFalse(@Param("roomTypeId") String roomTypeId, @Param("status") RoomStatus status);
 
     @Query("SELECT COUNT(r) FROM Room r WHERE r.roomType.roomTypeId = :roomTypeId AND r.deleted = false")

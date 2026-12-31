@@ -14,6 +14,14 @@ import java.util.List;
 @Repository
 public interface BookingItemRepository extends JpaRepository<BookingItem, String> {
 
+    @Query("""
+        SELECT COUNT(i) > 0 FROM BookingItem i JOIN i.booking b
+        WHERE i.roomId = :roomId AND b.status IN :statuses
+          AND i.deleted = false AND b.deleted = false
+    """)
+    boolean hasRoomAssignment(@Param("roomId") String roomId,
+                              @Param("statuses") Collection<BookingStatus> statuses);
+
     @Query("SELECT bi FROM BookingItem bi WHERE bi.booking.bookingId = :bookingId AND bi.deleted = false")
     List<BookingItem> findAllByBookingIdAndDeletedFalse(@Param("bookingId") String bookingId);
 

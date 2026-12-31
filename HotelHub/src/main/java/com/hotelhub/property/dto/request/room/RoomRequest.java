@@ -62,7 +62,6 @@ public record RoomRequest(
         roomNumber = (roomNumber != null) ? roomNumber.trim() : null;
         note = (note != null) ? note.trim() : null;
         zoneId = zoneId == null || zoneId.isBlank() ? null : zoneId.strip();
-        if (active == null) active = true;
         coverImageUrl = (coverImageUrl != null && !coverImageUrl.isBlank()) ? coverImageUrl.trim() : null;
         if (galleryImages != null) {
             LinkedHashSet<String> normalized = new LinkedHashSet<>();

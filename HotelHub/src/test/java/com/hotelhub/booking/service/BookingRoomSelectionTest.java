@@ -9,6 +9,7 @@ import com.hotelhub.booking.domain.Booking;
 import com.hotelhub.booking.domain.BookingItem;
 import com.hotelhub.booking.domain.BookingStatus;
 import com.hotelhub.booking.dto.request.BookingItemRequest;
+import com.hotelhub.booking.dto.request.CheckInRequest;
 import com.hotelhub.booking.dto.request.GuestBookingCreateRequest;
 import com.hotelhub.booking.dto.response.AutoAssignSuggestionResponse;
 import com.hotelhub.booking.dto.response.BookingDetailResponse;
@@ -130,6 +131,23 @@ class BookingRoomSelectionTest {
         );
     }
 
+    @Test
+    void checkInRejectsAnInactiveCleanRoom() {
+        Room room = Room.builder().roomId("inactive").roomType(sampleRoomType()).active(false).build();
+        Booking booking = Booking.builder().bookingId("b").status(BookingStatus.CONFIRMED)
+                .checkInDate(LocalDate.now().plusDays(1)).checkOutDate(LocalDate.now().plusDays(2)).build();
+        booking.addItem(BookingItem.builder().bookingItemId("item").roomTypeId("rt-std").build());
+        when(bookingRepository.findByIdWithItems("b")).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate("b")).thenReturn(Optional.of(booking));
+        when(roomRepository.findByIdForUpdate("inactive")).thenReturn(Optional.of(room));
+        CheckInRequest request = CheckInRequest.builder()
+                .roomAssignments(List.of(new CheckInRequest.RoomAssignment("item", "inactive"))).build();
+
+        var failure = assertThrows(BusinessException.class, () -> service.checkIn("b", request));
+        assertEquals(BookingErrorCode.ROOM_NOT_AVAILABLE, failure.getErrorCode());
+        verify(roomRepository, never()).save(any());
+    }
+
     private RoomType sampleRoomType() {
         RoomCategory cat = RoomCategory.builder().categoryId("cat-std").code("STD").name("Standard").tierLevel(1).active(true).build();
         return RoomType.builder()
@@ -213,7 +231,7 @@ class BookingRoomSelectionTest {
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(1L);
         when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
-        when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
+        when(roomRepository.findByIdForUpdate("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(false);
 
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> {
@@ -297,7 +315,7 @@ class BookingRoomSelectionTest {
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(1L);
         when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
-        when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
+        when(roomRepository.findByIdForUpdate("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(true);
 
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
@@ -326,7 +344,7 @@ class BookingRoomSelectionTest {
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(0L);
         when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
-        when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
+        when(roomRepository.findByIdForUpdate("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(false);
 
         GuestBookingCreateRequest req = GuestBookingCreateRequest.builder()
@@ -425,7 +443,7 @@ class BookingRoomSelectionTest {
         when(roomRepository.countByRoomTypeIdAndStatusNotAndActiveTrueAndDeletedFalse("rt-std", RoomStatus.MAINTENANCE)).thenReturn(4L);
         when(bookingItemRepository.countBookedRoomsByRoomTypeAndDateRange(eq("rt-std"), any(), any(), any())).thenReturn(0L);
         when(roomTypeRepository.findForBookingById("rt-std")).thenReturn(Optional.of(rt));
-        when(roomRepository.findByIdAndDeletedFalse("room-104")).thenReturn(Optional.of(r104));
+        when(roomRepository.findByIdForUpdate("room-104")).thenReturn(Optional.of(r104));
         when(bookingItemRepository.existsConflictingRoomAssignment(eq("room-104"), isNull(), any(), any(), any())).thenReturn(false);
 
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> {

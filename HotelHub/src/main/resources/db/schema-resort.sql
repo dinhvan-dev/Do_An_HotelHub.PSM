@@ -12,9 +12,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_room_categories_code_active
 CREATE UNIQUE INDEX IF NOT EXISTS uq_room_types_code_active
     ON room_types (code) WHERE is_deleted = FALSE;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_rooms_number_active
-    ON rooms (room_number) WHERE is_deleted = FALSE;
-
 -- Backfill rooms created before the resort introduced zones.
 UPDATE rooms
 SET resort_zone_id = '00000000-0000-4000-8000-000000000001'

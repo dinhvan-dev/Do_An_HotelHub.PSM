@@ -88,6 +88,7 @@ public interface PropertyMapper {
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "roomId", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
+    @Mapping(target = "active", defaultValue = "true")
     Room toEntity(RoomRequest request);
 
     @Mapping(target = "roomType", ignore = true)
@@ -95,6 +96,8 @@ public interface PropertyMapper {
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "roomId", ignore = true)
     @Mapping(target = "galleryImages", ignore = true)
+    @Mapping(target = "active", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    @Mapping(target = "note", ignore = true)
     void updateEntityFromRequest(RoomRequest request, @MappingTarget Room room);
 
     @AfterMapping

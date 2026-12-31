@@ -5,6 +5,7 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,5 +27,11 @@ public class DatabaseSchemaInitializer implements CommandLineRunner {
                 new ClassPathResource("db/schema-resort.sql"));
         scripts.setSqlScriptEncoding("UTF-8");
         scripts.execute(dataSource);
+
+        // Giữ nguyên dấu chấm phẩy trong các khối PL/pgSQL.
+        var rooms = new ResourceDatabasePopulator(new ClassPathResource("db/room-integrity.sql"));
+        rooms.setSqlScriptEncoding("UTF-8");
+        rooms.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
+        rooms.execute(dataSource);
     }
 }

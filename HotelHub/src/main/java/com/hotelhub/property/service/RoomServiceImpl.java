@@ -1,5 +1,7 @@
 package com.hotelhub.property.service;
 
+import com.hotelhub.booking.domain.BookingStatus;
+import com.hotelhub.booking.repository.BookingItemRepository;
 import com.hotelhub.common.response.PageResponse;
 import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.housekeeping.repository.HousekeepingTaskRepository;
@@ -21,6 +23,7 @@ import com.hotelhub.property.repository.RoomRepository;
 import com.hotelhub.property.repository.RoomTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -44,6 +47,7 @@ public class RoomServiceImpl implements RoomService {
     private final PropertyMapper propertyMapper;
     private final HousekeepingTaskRepository housekeepingTaskRepository;
     private final ResortZoneService zoneService;
+    private final BookingItemRepository bookingItems;
 
     // =========================================================================
     // 1. TẠO MỚI PHÒNG
@@ -54,7 +58,7 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponse createRoom(RoomRequest request) {
         log.info("[RoomService] Bắt đầu tạo mới phòng: {}", request.roomNumber());
 
-        if (roomRepository.existsByRoomNumberAndDeletedFalse(request.roomNumber())) {
+        if (roomRepository.existsByRoomNumberIgnoreCaseAndDeletedFalse(request.roomNumber())) {
             throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS);
         }
 
@@ -65,16 +69,7 @@ public class RoomServiceImpl implements RoomService {
         room.setResortZone(resolveZone(request, null));
         room.setStatus(RoomStatus.VACANT_CLEAN); // Khởi tạo an toàn: phòng trống sạch
 
-        try {
-            Room savedRoom = roomRepository.save(room);
-            roomRepository.flush();
-            log.info("[RoomService] Tạo thành công phòng: {}, ID: {}", savedRoom.getRoomNumber(), savedRoom.getId());
-
-            return propertyMapper.toResponse(savedRoom);
-        } catch (DataIntegrityViolationException ex) {
-            log.warn("[RoomService] Xung đột trùng số phòng {}: {}", request.roomNumber(), ex.getMessage());
-            throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS);
-        }
+        return saveRoom(room);
     }
 
     // =========================================================================
@@ -86,35 +81,54 @@ public class RoomServiceImpl implements RoomService {
     public RoomResponse updateRoom(String id, RoomRequest request) {
         log.info("[RoomService] Cập nhật thông tin phòng ID: {}", id);
 
-        Room room = findEntityById(id);
+        Room room = lockRoom(id);
 
         // 1. Kiểm tra trùng số phòng (khi có đổi số phòng)
         if (!room.getRoomNumber().equalsIgnoreCase(request.roomNumber())
-                && roomRepository.existsByRoomNumberAndIdNotAndDeletedFalse(request.roomNumber(), id)) {
+                && roomRepository.existsByRoomNumberIgnoreCaseAndRoomIdNotAndDeletedFalse(request.roomNumber(), id)) {
             throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS);
         }
 
-        // 2. Chặn đổi loại phòng khi đang có khách (Dùng mã lỗi 2011 riêng biệt)
-        if (!room.getRoomType().getRoomTypeId().equals(request.roomTypeId())) {
-            if (room.getStatus() == RoomStatus.OCCUPIED) {
-                log.warn("[RoomService] Cố tình đổi loại phòng khi phòng {} đang có khách!", room.getRoomNumber());
-                throw new BusinessException(PropertyErrorCode.CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED);
-            }
-            RoomType newRoomType = findActiveRoomType(request.roomTypeId());
-            room.setRoomType(newRoomType);
+        boolean changingType = !room.getRoomType().getRoomTypeId().equals(request.roomTypeId());
+        boolean disabling = room.isActive() && Boolean.FALSE.equals(request.active());
+        if (changingType && room.getStatus() == RoomStatus.OCCUPIED) {
+            throw new BusinessException(PropertyErrorCode.CANNOT_CHANGE_ROOM_TYPE_WHEN_OCCUPIED);
+        }
+        if (disabling && (room.getStatus() == RoomStatus.OCCUPIED || hasActiveHousekeeping(id))) {
+            throw new BusinessException(PropertyErrorCode.CANNOT_DEACTIVATE_ROOM);
+        }
+        if ((changingType || disabling) && hasReservation(id)) {
+            throw new BusinessException(PropertyErrorCode.ROOM_RESERVED);
+        }
+        if (changingType || (!room.isActive() && Boolean.TRUE.equals(request.active()))) {
+            room.setRoomType(findActiveRoomType(request.roomTypeId()));
         }
 
         room.setResortZone(resolveZone(request, room.getResortZone()));
+        // Khi sửa các trường khác, không làm mất lý do bảo trì đang có.
+        String note = request.note();
+        if (room.getStatus() == RoomStatus.MAINTENANCE) {
+            if (note == null) note = room.getNote();
+            if (note == null || note.isBlank()) {
+                throw new BusinessException(PropertyErrorCode.MAINTENANCE_NOTE_REQUIRED);
+            }
+        }
+        room.setNote(note);
         propertyMapper.updateEntityFromRequest(request, room);
-        try {
-            Room updatedRoom = roomRepository.save(room);
-            roomRepository.flush();
+        return saveRoom(room);
+    }
 
-            log.info("[RoomService] Cập nhật thành công phòng: {}", updatedRoom.getRoomNumber());
-            return propertyMapper.toResponse(updatedRoom);
+    private RoomResponse saveRoom(Room room) {
+        try {
+            Room saved = roomRepository.save(room);
+            roomRepository.flush();
+            return propertyMapper.toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
-            log.warn("[RoomService] Xung đột trùng số phòng khi cập nhật {}: {}", request.roomNumber(), ex.getMessage());
-            throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS);
+            if (ex.getCause() instanceof ConstraintViolationException violation
+                    && "uq_rooms_number_ci".equals(violation.getConstraintName())) {
+                throw new BusinessException(PropertyErrorCode.ROOM_NUMBER_ALREADY_EXISTS, ex);
+            }
+            throw ex;
         }
     }
 
@@ -177,7 +191,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     public RoomResponse getRoomByNumber(String roomNumber) {
-        Room room = roomRepository.findByRoomNumberAndDeletedFalse(roomNumber)
+        Room room = roomRepository.findByRoomNumberIgnoreCaseAndDeletedFalse(roomNumber.trim())
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
         return propertyMapper.toResponse(room);
     }
@@ -206,8 +220,7 @@ public class RoomServiceImpl implements RoomService {
 
         Room room = lockRoom(id);
 
-        if (room.getStatus() == RoomStatus.OCCUPIED || hasActiveHousekeeping(id)) {
-            log.warn("[RoomService] Không thể xóa phòng {} đang có khách!", room.getRoomNumber());
+        if (room.getStatus() == RoomStatus.OCCUPIED || hasActiveHousekeeping(id) || hasReservation(id)) {
             throw new BusinessException(PropertyErrorCode.CANNOT_DELETE_ACTIVE_ROOM);
         }
 
@@ -319,9 +332,8 @@ public class RoomServiceImpl implements RoomService {
                 .toList();
     }
 
-    private Room findEntityById(String id) {
-        return roomRepository.findByIdAndDeletedFalse(id)
-                .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_NOT_FOUND));
+    private boolean hasReservation(String id) {
+        return bookingItems.hasRoomAssignment(id, BookingStatus.HOLD_STATUSES);
     }
 
     private ResortZone resolveZone(RoomRequest request, ResortZone currentZone) {
@@ -348,8 +360,12 @@ public class RoomServiceImpl implements RoomService {
     }
 
     private RoomType findActiveRoomType(String roomTypeId) {
-        return roomTypeRepository.findById(roomTypeId)
+        RoomType type = roomTypeRepository.findById(roomTypeId)
                 .filter(rt -> !rt.isDeleted())
                 .orElseThrow(() -> new BusinessException(PropertyErrorCode.ROOM_TYPE_NOT_FOUND));
+        if (!type.isActive()) {
+            throw new BusinessException(PropertyErrorCode.ROOM_TYPE_INACTIVE);
+        }
+        return type;
     }
 }

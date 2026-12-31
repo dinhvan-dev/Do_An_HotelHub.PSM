@@ -30,7 +30,9 @@ HotelHub phục vụ một resort với ba loại chỗ ở: phòng trong tòa, 
 
 ## Tài liệu và dữ liệu mẫu
 
-Với cấu hình mặc định hoặc profile `dev`, Hibernate tạo bảng trên database PostgreSQL đã được tạo. Backend nạp phân khu từ `db/seed-resort-zones.sql`, bổ sung ràng buộc trong `db/schema-resort.sql` rồi khởi tạo tài khoản quản trị và danh mục mặc định nếu cần. Profile `prod` yêu cầu schema đã được chuẩn bị vì Hibernate chạy ở chế độ `validate`.
+Với cấu hình mặc định hoặc profile `dev`, Hibernate tạo bảng trên database PostgreSQL đã được tạo. Backend nạp phân khu từ `db/seed-resort-zones.sql`, áp dụng `db/schema-resort.sql` và [ràng buộc phòng](HotelHub/src/main/resources/db/room-integrity.sql), rồi khởi tạo tài khoản quản trị và danh mục mặc định nếu cần. Profile `prod` yêu cầu schema đã được chuẩn bị vì Hibernate chạy ở chế độ `validate`.
+
+Khi nâng cấp database cũ, hãy sao lưu trước. Các khóa ngoại kiểm tra cả dữ liệu lịch sử. Nếu `booking_items` hoặc `housekeeping_tasks` tham chiếu phòng bị xóa vật lý, cần khôi phục đúng ID gốc và phân khu từ bản sao lưu. Đặt `is_deleted=true`, `is_active=false` cho phòng chỉ dùng để lưu lịch sử. Kiểm tra các phòng chưa xóa có số trùng nhau khi bỏ qua hoa thường, phòng trong tòa nhà thiếu tầng và phòng bảo trì thiếu ghi chú. Nếu dữ liệu vi phạm, giao dịch khởi tạo sẽ dừng để tránh tự ý sửa lịch sử.
 
 Khi cập nhật Booking Assistant trên `prod`, chạy [script tạo bảng bản nháp](HotelHub/src/main/resources/db/assistant-booking-drafts.sql) trên PostgreSQL trước khi khởi động bản backend mới.
 

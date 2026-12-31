@@ -101,7 +101,8 @@ class BookingDraftIntegrationTest {
         roomType = roomTypes.saveAndFlush(RoomType.builder().code("DRAFT-IT-" + suffix).name("Draft integration " + suffix)
                 .basePrice(NIGHTLY_RATE).maxOccupancy(3).build());
         var zone = zones.findById("00000000-0000-4000-8000-000000000001").orElseThrow();
-        roomId = rooms.saveAndFlush(Room.builder().roomNumber("IT-" + suffix).roomType(roomType).resortZone(zone).build()).getId();
+        roomId = rooms.saveAndFlush(Room.builder().roomNumber("IT-" + suffix).roomType(roomType)
+                .resortZone(zone).floor(1).build()).getId();
     }
 
     @AfterEach

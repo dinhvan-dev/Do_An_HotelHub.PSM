@@ -1,5 +1,6 @@
 package com.hotelhub.property.service;
 
+import com.hotelhub.booking.repository.BookingItemRepository;
 import com.hotelhub.common.exception.BusinessException;
 import com.hotelhub.property.domain.ResortZone;
 import com.hotelhub.property.domain.Room;
@@ -33,7 +34,8 @@ class RoomServiceImplTest {
     private final ResortZoneService zoneService = mock(ResortZoneService.class);
     private final ResortZone mainBuilding = new ResortZone();
     private final RoomServiceImpl roomService = new RoomServiceImpl(roomRepository, roomTypeRepository, propertyMapper,
-            mock(com.hotelhub.housekeeping.repository.HousekeepingTaskRepository.class), zoneService);
+            mock(com.hotelhub.housekeeping.repository.HousekeepingTaskRepository.class), zoneService,
+            mock(BookingItemRepository.class));
 
     @BeforeEach
     void setUpMainBuilding() {
@@ -59,7 +61,7 @@ class RoomServiceImplTest {
                 )))
                 .build();
 
-        when(roomRepository.existsByRoomNumberAndDeletedFalse("305")).thenReturn(false);
+        when(roomRepository.existsByRoomNumberIgnoreCaseAndDeletedFalse("305")).thenReturn(false);
         when(roomTypeRepository.findById("rt-dlx")).thenReturn(Optional.of(roomType));
         when(roomRepository.save(any(Room.class))).thenAnswer(inv -> {
             Room r = inv.getArgument(0);
@@ -108,7 +110,7 @@ class RoomServiceImplTest {
                 .galleryImages(new ArrayList<>())
                 .build();
 
-        when(roomRepository.findByIdAndDeletedFalse("room-101")).thenReturn(Optional.of(existing));
+        when(roomRepository.findByIdForUpdate("room-101")).thenReturn(Optional.of(existing));
         when(roomRepository.save(any(Room.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // 1. Đặt ảnh riêng, hướng nhìn riêng và gallery riêng cho phòng 101

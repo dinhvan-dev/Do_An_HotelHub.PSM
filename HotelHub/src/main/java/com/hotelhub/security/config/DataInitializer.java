@@ -223,7 +223,7 @@ public class DataInitializer implements CommandLineRunner {
         ResortZone mainBuilding = resortZoneRepository.getReferenceById(ResortZone.MAIN_BUILDING_ID);
         for (int index = 1; index <= 4; index++) {
             String roomNumber = String.format("%d0%d", floor, index);
-            if (!roomRepository.existsByRoomNumberAndDeletedFalse(roomNumber)) {
+            if (!roomRepository.existsByRoomNumberIgnoreCaseAndDeletedFalse(roomNumber)) {
                 Room room = new Room();
                 room.setRoomNumber(roomNumber);
                 room.setFloor(floor);

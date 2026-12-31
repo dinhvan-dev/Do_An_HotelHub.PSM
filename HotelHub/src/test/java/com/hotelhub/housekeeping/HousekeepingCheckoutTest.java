@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,6 +59,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -446,7 +448,7 @@ class HousekeepingCheckoutTest {
     }
 
     @Test
-    void canReassignStayoverAndCancelAnOrphanWithoutChangingOccupiedRoom() throws Exception {
+    void canReassignStayoverWithoutChangingOccupiedRoom() throws Exception {
         Room occupied = room(RoomStatus.OCCUPIED);
         String reception = bearer(Role.RECEPTIONIST);
         CustomUserDetails employee = employee(Role.HOUSEKEEPER);
@@ -471,13 +473,31 @@ class HousekeepingCheckoutTest {
         mvc.perform(patch(path + "/start").header(AUTHORIZATION, assigned)).andExpect(status().isOk());
         mvc.perform(patch(path + "/complete").header(AUTHORIZATION, assigned)).andExpect(status().isOk());
         assertThat(occupied.getStatus()).isEqualTo(RoomStatus.OCCUPIED);
+    }
 
-        HousekeepingTask orphan = tasks.save(HousekeepingTask.builder()
-                .roomId(UUID.randomUUID().toString()).taskType(TaskType.CHECKOUT_CLEAN).build());
-        String orphanPath = HOUSEKEEPING + "/tasks/" + orphan.getId();
-        mvc.perform(get(orphanPath).header(AUTHORIZATION, reception))
+    @Test
+    void rejectsTaskForMissingRoom() {
+        HousekeepingTask orphan = HousekeepingTask.builder()
+                .roomId(UUID.randomUUID().toString()).taskType(TaskType.CHECKOUT_CLEAN).build();
+        assertThatThrownBy(() -> tasks.saveAndFlush(orphan))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_housekeeping_tasks_room");
+    }
+
+    @Test
+    void archivedRoomKeepsCancelledTaskAccessible() throws Exception {
+        String reception = bearer(Role.RECEPTIONIST);
+        Room archived = room(RoomStatus.VACANT_DIRTY);
+        HousekeepingTask history = tasks.saveAndFlush(HousekeepingTask.builder()
+                .roomId(archived.getId()).taskType(TaskType.CHECKOUT_CLEAN)
+                .taskStatus(TaskStatus.CANCELLED).build());
+        archived.setDeleted(true);
+        archived.setActive(false);
+        entityManager.flush();
+        String path = HOUSEKEEPING + "/tasks/" + history.getId();
+        mvc.perform(get(path).header(AUTHORIZATION, reception))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.roomNumber").isEmpty());
-        mvc.perform(patch(orphanPath + "/cancel").header(AUTHORIZATION, reception))
+        mvc.perform(patch(path + "/cancel").header(AUTHORIZATION, reception))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.taskStatus").value("CANCELLED"));
     }
 
